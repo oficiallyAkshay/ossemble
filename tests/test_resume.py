@@ -8,7 +8,9 @@ import subprocess
 import sys
 import types
 
-from scripts.ossemble import resume
+import pytest
+
+from scripts.ossemble import audit, resume
 
 
 def _set_module_attr(module: types.ModuleType, name: str, value: object) -> None:
@@ -182,6 +184,23 @@ def test_read_stage_is_build_below_a_hundred_percent(tmp_path) -> None:
 def test_read_stage_is_finish_at_a_hundred_percent(tmp_path) -> None:
     _write_pyproject(tmp_path, 100)
     assert resume._read_stage(tmp_path) == ("finish", 100)
+
+
+@pytest.mark.parametrize(
+    "pyproject",
+    [None, '"high"', "true", "symlink"],
+    ids=["missing", "non-numeric", "boolean", "symlink"],
+)
+def test_audit_and_resume_give_the_same_stage(tmp_path, pyproject) -> None:
+    if pyproject == "symlink":
+        real = tmp_path / "real.toml"
+        real.write_text("[tool.coverage.report]\nfail_under = 100\n")
+        (tmp_path / "pyproject.toml").symlink_to(real)
+    elif pyproject is not None:
+        _write_pyproject(tmp_path, pyproject)
+    stage, _ = resume._read_stage(tmp_path)
+    assert stage == "unknown"
+    assert audit._stage(tmp_path) == stage
 
 
 # --- _read_state ---------------------------------------------------------------------------------
