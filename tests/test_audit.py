@@ -691,8 +691,8 @@ def test_workflow_files_skips_a_symlinked_workflow(tmp_path) -> None:
     assert files == [real]
 
 
-def test_stage_is_build_when_pyproject_toml_is_missing(tmp_path) -> None:
-    assert audit._stage(tmp_path) == "build"
+def test_stage_is_unknown_when_pyproject_toml_is_missing(tmp_path) -> None:
+    assert audit._stage(tmp_path) == "unknown"
 
 
 def test_stage_is_finish_once_the_coverage_floor_reaches_100(tmp_path) -> None:
