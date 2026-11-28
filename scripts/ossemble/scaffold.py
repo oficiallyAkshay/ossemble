@@ -127,10 +127,8 @@ def _known_contents(
     return contents
 
 
-def _stamp_one(
-    root: Path, dest: str, content: str, known_contents: list[str], *, check: bool
-) -> str:
-    """Write (or, in check mode, plan) one destination file.
+def _plan_one(root: Path, dest: str, content: str, known_contents: list[str]) -> str:
+    """Decide what stamping one destination file would do, writing nothing.
 
     Returns "unchanged", "create", "update" or "drift". "update" only
     happens when the file on disk equals a content this manifest is known to
@@ -140,16 +138,11 @@ def _stamp_one(
         raise ScaffoldError(f"refuses to write through a symlink: {dest}")
     full_dest = root / dest
     if not full_dest.exists():
-        if not check:
-            full_dest.parent.mkdir(parents=True, exist_ok=True)
-            full_dest.write_text(content, encoding="utf-8")
         return "create"
     current_text = full_dest.read_text(encoding="utf-8")
     if current_text == content:
         return "unchanged"
     if current_text in known_contents:
-        if not check:
-            full_dest.write_text(content, encoding="utf-8")
         return "update"
     return "drift"
 
@@ -171,24 +164,27 @@ def _scaffold(args: argparse.Namespace) -> int:
     root = Path(args.path).resolve()
     by_dest = _entries_by_dest(manifest)
 
+    # Every selected entry is checked before the first write, so a missing
+    # var, a symlink or drift in any one of them leaves the whole set unwritten.
     any_drift = False
-    any_pending = False
+    pending: list[tuple[Path, str]] = []
     for entry in selected:
         content = _stamped_content(entry, variables)
         known = _known_contents(by_dest, entry["dest"], variables)
-        status = _stamp_one(root, entry["dest"], content, known, check=args.check)
+        status = _plan_one(root, entry["dest"], content, known)
         if status == "drift":
             print(f"drift: {entry['dest']}", file=sys.stderr)
             any_drift = True
         elif status != "unchanged":
             if args.check:
                 print(f"{status}: {entry['dest']}")
-            any_pending = True
+            pending.append((root / entry["dest"], content))
 
-    if any_drift:
+    if any_drift or (args.check and pending):
         return 1
-    if args.check and any_pending:
-        return 1
+    for full_dest, content in pending:
+        full_dest.parent.mkdir(parents=True, exist_ok=True)
+        full_dest.write_text(content, encoding="utf-8")
     return 0
 
 
