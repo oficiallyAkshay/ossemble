@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ossemble import scaffold
+from scripts.ossemble import floor, scaffold
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -816,3 +816,89 @@ class TestExamplesMinimalRebuildsByteForByte:
             line.removeprefix("examples/minimal/") for line in result.stdout.splitlines() if line
         }
         assert tracked == set(self.EXAMPLE_DESTS)
+
+
+def _snapshot(root: Path) -> dict[str, bytes | str]:
+    """Map every path under root to its bytes, or to its link target for a symlink."""
+    snapshot: dict[str, bytes | str] = {}
+    for path in sorted(root.rglob("*")):
+        key = str(path.relative_to(root))
+        if path.is_symlink():
+            snapshot[key] = str(path.readlink())
+        elif path.is_file():
+            snapshot[key] = path.read_bytes()
+    return snapshot
+
+
+class TestFinishStampWritesAllOrNothing:
+    """The tighten step's finish stamp writes every file or none, never half the set."""
+
+    def _boot_then_raise_floor(self, root: Path, raised: int) -> None:
+        boot_exit = scaffold.run(
+            _make_args(
+                path=str(root),
+                set_name="boot",
+                variables=["NAME=widget", "COVERAGE_FLOOR=70"],
+            )
+        )
+        assert boot_exit == 0
+        assert floor._raise_fail_under(root / "pyproject.toml", raised) is not None
+
+    def test_finish_without_name_exits_nonzero_and_writes_nothing(self, tmp_path) -> None:
+        exit_code = scaffold.run(_make_args(path=str(tmp_path), set_name="finish"))
+
+        assert exit_code == 1
+        assert list(tmp_path.iterdir()) == []
+
+    def test_finish_over_a_raised_floor_without_its_coverage_floor_writes_nothing(
+        self, tmp_path
+    ) -> None:
+        self._boot_then_raise_floor(tmp_path, 85)
+        before = _snapshot(tmp_path)
+
+        exit_code = scaffold.run(
+            _make_args(path=str(tmp_path), set_name="finish", variables=["NAME=widget"])
+        )
+
+        assert exit_code == 1
+        assert _snapshot(tmp_path) == before
+
+    def test_finish_with_one_destination_behind_a_symlink_writes_nothing(self, tmp_path) -> None:
+        elsewhere = tmp_path.parent / "elsewhere.toml"
+        elsewhere.write_text("not the template's business\n", encoding="utf-8")
+        (tmp_path / "pyproject.toml").symlink_to(elsewhere)
+        before = _snapshot(tmp_path)
+
+        exit_code = scaffold.run(
+            _make_args(path=str(tmp_path), set_name="finish", variables=["NAME=widget"])
+        )
+
+        assert exit_code == 1
+        assert _snapshot(tmp_path) == before
+        assert elsewhere.read_text(encoding="utf-8") == "not the template's business\n"
+
+    def test_finish_over_a_raised_floor_with_its_coverage_floor_stamps_the_whole_set(
+        self, tmp_path
+    ) -> None:
+        self._boot_then_raise_floor(tmp_path, 85)
+
+        exit_code = scaffold.run(
+            _make_args(
+                path=str(tmp_path),
+                set_name="finish",
+                variables=["NAME=widget", "COVERAGE_FLOOR=85"],
+            )
+        )
+
+        assert exit_code == 0
+        data = tomllib.loads((tmp_path / "pyproject.toml").read_text(encoding="utf-8"))
+        assert data["tool"]["coverage"]["report"]["fail_under"] == 100
+
+    def test_the_build_runbook_tighten_step_passes_name_and_coverage_floor(self) -> None:
+        runbook = (REPO_ROOT / "references" / "build-runbook.md").read_text(encoding="utf-8")
+        finish_lines = [line for line in runbook.splitlines() if "scaffold --set finish" in line]
+
+        assert finish_lines
+        for line in finish_lines:
+            assert "--var NAME=<name>" in line
+            assert "--var COVERAGE_FLOOR=" in line
