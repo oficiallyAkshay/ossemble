@@ -112,12 +112,22 @@ def _has_noreply_identity(path: Path) -> bool:
 
 def _read_stage(path: Path) -> tuple[str, float | None]:
     """Read the coverage floor from pyproject.toml and derive the stage from it."""
+    pyproject = path / "pyproject.toml"
+    if pyproject.is_symlink():
+        return "unknown", None
     try:
-        with (path / "pyproject.toml").open("rb") as handle:
+        with pyproject.open("rb") as handle:
             data = tomllib.load(handle)
     except (OSError, tomllib.TOMLDecodeError):
         return "unknown", None
-    fail_under = data.get("tool", {}).get("coverage", {}).get("report", {}).get("fail_under")
+    return stage_from_config(data)
+
+
+def stage_from_config(config: dict | None) -> tuple[str, float | None]:
+    """The one stage rule, shared with `audit`: unknown without a numeric coverage floor."""
+    if config is None:
+        return "unknown", None
+    fail_under = config.get("tool", {}).get("coverage", {}).get("report", {}).get("fail_under")
     if not isinstance(fail_under, (int, float)) or isinstance(fail_under, bool):
         return "unknown", None
     stage = "finish" if fail_under >= _FINISH_COVERAGE_FLOOR else "build"

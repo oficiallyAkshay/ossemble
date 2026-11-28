@@ -21,10 +21,10 @@ if TYPE_CHECKING:
 
 try:
     from . import _git
-    from .resume import ALLOWED_STATE_KEYS
+    from .resume import _FINISH_COVERAGE_FLOOR, ALLOWED_STATE_KEYS, stage_from_config
 except ImportError:
     import _git
-    from resume import ALLOWED_STATE_KEYS
+    from resume import _FINISH_COVERAGE_FLOOR, ALLOWED_STATE_KEYS, stage_from_config
 
 _CacheT = TypeVar("_CacheT")
 
@@ -52,7 +52,6 @@ README_ALLOWED_HEADINGS = set(README_SECTION_ORDER)
 STEP_START = re.compile(r"^( *)- ", re.MULTILINE)
 
 _BUILD_COVERAGE_FLOOR = 70
-_FINISH_COVERAGE_FLOOR = 100
 _HUMAN_DOC_LINE_LIMIT = 300
 
 # Every probe reads (root, facts) and returns None when the rule holds, or
@@ -277,7 +276,7 @@ def _gather_facts(root: Path, *, use_api: bool) -> dict:
         "language": _detect_language(root, tracked_files),
         "shape": None,
         "public": None,
-        "stage": _stage_from_config(pyproject),
+        "stage": stage_from_config(pyproject)[0],
         "repo_settings": None,
         "ruleset": None,
         "automated_security_fixes": None,
@@ -399,16 +398,7 @@ def _cached(facts: dict, key: str, compute: Callable[[], _CacheT]) -> _CacheT:
 
 
 def _stage(root: Path) -> str:
-    return _stage_from_config(_load_toml(root / "pyproject.toml"))
-
-
-def _stage_from_config(config: dict | None) -> str:
-    if config is None:
-        return "build"
-    fail_under = config.get("tool", {}).get("coverage", {}).get("report", {}).get("fail_under")
-    if isinstance(fail_under, (int, float)) and fail_under >= _FINISH_COVERAGE_FLOOR:
-        return "finish"
-    return "build"
+    return stage_from_config(_load_toml(root / "pyproject.toml"))[0]
 
 
 def _load_toml(path: Path) -> dict | None:
