@@ -2,8 +2,9 @@
 
 `templates/finish/.github/workflows/ci.yml` is the shape this repo is
 adopting for itself and stamps into every repo it finishes; the current
-`.github/workflows/ci.yml` here is still the lighter build-stage
-version from `templates/boot/`. Three jobs, every time:
+`.github/workflows/ci.yml` here already runs the finish-stage `test`
+job: the full matrix on every push and pull request, the Codecov
+upload, and `diff-cover` at `--fail-under=100`. Three jobs, every time:
 
 - **`checks`.** Runs the same hooks from `.pre-commit-config.yaml`
   (ruff, actionlint, zizmor) over the whole tree, then `pinact` to
