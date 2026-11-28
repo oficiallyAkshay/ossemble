@@ -87,7 +87,7 @@ The stage is read from the repo, never stored: a repo is in the finish stage whe
 | `set` | `boot`, `finish`, or the name of an optional part such as `scorecard` |
 | `when` | same condition object as a rule |
 | `vars` | names the template needs, filled as `{{NAME}}` and nothing else. No logic in templates |
-| `defaults` | optional object: the value a var takes when `--var` does not supply it. Data, not logic. The boot `pyproject.toml` takes `COVERAGE_FLOOR` with default `70`, because the floor rises after every wave and a raised floor is not drift |
+| `defaults` | optional object: the value a var takes when `--var` does not supply it. Data, not logic. The boot `pyproject.toml` takes `COVERAGE_FLOOR` with default `70`, because the floor rises after every wave; a raised floor is a known stamp, not drift, only when its current value is passed as `COVERAGE_FLOOR` |
 | `rules` | the rule ids this template satisfies |
 
 `scaffold` is idempotent: stamping twice changes nothing. It never overwrites a file that differs from every version it has stamped; it reports drift and exits 1. Every template must pass its own gate once stamped, and `examples/` holds a synthetic repo that CI rebuilds byte for byte.

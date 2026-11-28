@@ -307,10 +307,12 @@ Who decides: model picks which tools apply, script sets the thresholds.
 The model reads `references/tools.md`, picks the tools that apply to what this repo actually contains (languages, workflows, shell files, dependencies detected), and the script raises every gate to its finish value in parallel, dispatched by the same ownership map used at step 4:
 
 ```
-python3 scripts/ossemble scaffold --set finish
-python3 scripts/ossemble scaffold --set <picked-tool> --check   # drift check first
-python3 scripts/ossemble scaffold --set <picked-tool>
+python3 scripts/ossemble scaffold --set finish --var NAME=<name> --var COVERAGE_FLOOR=<floor>
+python3 scripts/ossemble scaffold --set <picked-tool> --var NAME=<name> --check   # drift check first
+python3 scripts/ossemble scaffold --set <picked-tool> --var NAME=<name>
 ```
+
+`<floor>` is the `fail_under` value in `pyproject.toml` now, so scaffold knows the boot stamp that `floor` raised and does not report it as drift. A refused stamp writes no file: fix each missing var or drifted file it names, then run the command again.
 
 Once this lands, the finish-stage gates are on: coverage and changed-line coverage at 100, the full lint rule set with every ignore justified in a comment, and every picked tool enforced. (TST-002, CI-006, HRD-009)
 
