@@ -4,13 +4,14 @@
 adopting for itself and stamps into every repo it finishes; the current
 `.github/workflows/ci.yml` here already runs the finish-stage `test`
 job: the full matrix on every push and pull request, the Codecov
-upload, and `diff-cover` at `--fail-under=100`. Three jobs, every time:
+upload, and `diff-cover` at `--fail-under=100`. These jobs, every time:
 
 - **`checks`.** Runs the same hooks from `.pre-commit-config.yaml`
-  (ruff, actionlint, zizmor) over the whole tree, then `pinact` to
-  confirm every `uses:` is a full commit SHA whose version comment
-  names that same commit, then a gitleaks secrets scan over full
-  history (not just the working tree).
+  (ruff, actionlint, zizmor) over the whole tree, then a gitleaks
+  secrets scan over full history (not just the working tree).
+- **`pinact`.** At the finish stage, its own job beside the others:
+  confirms every `uses:` is a full commit SHA whose version comment
+  names that same commit. At the build stage it is a step in `checks`.
 - **`test`.** Runs `pytest --cov` on a matrix of Python versions. At
   the finish stage the full matrix (3.11, 3.12, 3.14) runs on every
   push and pull request; at the build stage a pull request runs one
@@ -21,8 +22,8 @@ upload, and `diff-cover` at `--fail-under=100`. Three jobs, every time:
   because a fork's pull request cannot carry the OIDC token, and runs
   `diff-cover` against `origin/main` at `--fail-under=100` so changed
   lines are covered even before the whole file is.
-- **`ci`.** Depends on both jobs above, sets `if: always()`, and fails
-  if either dependency's result was anything but `success`, including
+- **`ci`.** Depends on every job above, sets `if: always()`, and fails
+  if any dependency's result was anything but `success`, including
   `skipped` or `cancelled`. This is deliberate: a matrix job or a
   workflow syntax change could otherwise skip a check silently and
   still report green. This job's name never changes shape with the
