@@ -14,7 +14,7 @@ python3 scripts/ossemble scaffold --set <name> --var KEY=VALUE
 
 `clonometer` is opt-in: no other set stamps it, and it needs a
 `TRAFFIC_TOKEN` repository secret before its first run. `readme-check`
-runs `readmerlin check` on every push and weekly.
+runs `readmerlin check` on pushes to main, on pull requests and weekly.
 
 `scaffold` is idempotent: stamping the same set twice changes nothing.
 Add `--check` first to see what would happen without writing anything.
