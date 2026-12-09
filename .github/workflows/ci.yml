@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # One runner for everything that reads the tree without running the test
-  # suite: hooks and secrets over the whole history.
+  # One runner for the hooks over the tree and the secrets scan over the
+  # whole history.
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -50,20 +50,30 @@ jobs:
       - name: pre-commit hooks
         run: uv run pre-commit run --all-files --show-diff-on-failure
 
-      # pinact has no pre-commit hook of its own to pin to, so it runs as its
-      # own step: every `uses:` must be a full commit SHA, and that SHA must
-      # actually be the commit the trailing version comment names. fix:
-      # "false" only checks; it never rewrites a workflow file.
+      - name: secrets scan
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # pinact has no pre-commit hook of its own to pin to, so it runs in its
+  # own job, beside the others rather than after them: every `uses:` must be
+  # a full commit SHA, and that SHA must actually be the commit the trailing
+  # version comment names. fix: "false" only checks; it never rewrites a
+  # workflow file.
+  pinact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: verify actions are pinned
         uses: suzuki-shunsuke/pinact-action@b1a1f46bb10f2908950d95f626ca8cc109e2cf7d # v3.1.0
         with:
           fix: "false"
           verify: "true"
-
-      - name: secrets scan
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # The declared floor (3.11), the version ubuntu-24.04's own python3
   # resolves to (3.12), and the newest release (3.14) all run to completion,
@@ -116,7 +126,7 @@ jobs:
   # The one context the branch ruleset requires. It exists on every run and
   # is the only job name the ruleset needs to know.
   ci:
-    needs: [checks, test]
+    needs: [checks, pinact, test]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
