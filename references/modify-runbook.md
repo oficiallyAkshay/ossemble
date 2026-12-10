@@ -17,14 +17,14 @@ Everything from 3 MAP down is `references/build-runbook.md` unchanged: the owner
 
 ## 0 Resume
 
-Who decides: script. Same as build step 0: `python3 scripts/ossemble resume [path] --json` reads `.ossemble/state.json` if one exists, runs `audit`, and prints stage, regressions, and the next step. (PRC-005) Most modify runs start from no state file at all; resume then reports there is nothing to resume and the run proceeds to audit.
+Who decides: script. Same as build step 0: `python3 <ossemble>/scripts/ossemble resume [path] --json` reads `.ossemble/state.json` if one exists, runs `audit`, and prints stage, regressions, and the next step. (PRC-005) Most modify runs start from no state file at all; resume then reports there is nothing to resume and the run proceeds to audit.
 
 ## Audit
 
 Who decides: script.
 
 ```
-python3 scripts/ossemble audit [path] --json
+python3 <ossemble>/scripts/ossemble audit [path] --json
 ```
 
 against `rules/rules.json` on the repo as it stands, before anything is touched. This gap table is kept: it becomes the opening half of the closing report, so the change this run made can be shown as a diff rather than restated. Scope, the prior-art outcome, and the name are not re-asked; they only run again if the audit or the repo shows none is recorded (no state file, no clue in the README or `SKILL.md`). (PRC-005)
@@ -48,7 +48,7 @@ Who decides: script computes the diff, model writes the sentence.
 At the point the build runbook would stop (step 14), run the same audit again (REV-001):
 
 ```
-python3 scripts/ossemble audit [path] --json
+python3 <ossemble>/scripts/ossemble audit [path] --json
 ```
 
 and report only the difference between this closing table and the opening one captured at the audit step above: what closed, what is still open and why, and what was newly found along the way. The report is the closing audit minus the opening one, not a restatement of everything the repo now passes.

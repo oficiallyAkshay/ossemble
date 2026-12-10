@@ -1,7 +1,7 @@
 # CLI usage
 
-Run any subcommand as `python3 scripts/ossemble <subcommand>`, or see
-`python3 scripts/ossemble <subcommand> --help` for the authoritative
+Run any subcommand as `python3 <ossemble>/scripts/ossemble <subcommand>`, or see
+`python3 <ossemble>/scripts/ossemble <subcommand> --help` for the authoritative
 flags. Across every subcommand, exit 0 means done and clean, exit 1
 means gaps, drift, a taken name or a failure (always one line on
 stderr, never a traceback), and exit 2 is argparse's own for a bad
@@ -11,7 +11,7 @@ invocation.
 | --- | --- | --- |
 | `audit [path] --json --api` | checks the repo against `rules/rules.json`, loaded from beside the script, never from the target | at least one failed default rule (a gap). `--api` also reads repo settings, the ruleset and, as a fallback, the automated security fixes setting through `gh`. `--json` prints the same rows as objects; with `--api` it nests them under `gaps`, alongside an `unverified` list naming any api-check rule id `gh` could not reach a verdict for |
 | `scaffold [path] --set NAME --var KEY=VALUE --check` | stamps a named template set; idempotent, refuses symlinks | with `--check`, at least one file would change; without it, a file on disk differs from every version this manifest has ever stamped (drift); a missing var, a symlink or drift in any file of the set means no file of the set is written |
-| `name CANDIDATE... --json` | screens every candidate against every registry | at least one candidate is taken |
+| `name CANDIDATE... --json --owner-pick` | screens every candidate against npm, PyPI, a GitHub user or org and an exact-name GitHub repo; `--owner-pick` lets a name the owner picked break the one-word rule (a hyphen, a leading digit) | at least one candidate is taken or a check errored; or a candidate is not one lowercase word of letters and digits, which `--owner-pick` relaxes only to a valid package and repo name (lowercase letters, digits and inner hyphens), and the stderr line names the flag when it is missing |
 | `resume [path] --json` | environment check, stage, regressions, next step, from `.ossemble/state.json` and a live audit | a required tool is missing, the no-reply git identity is not set, or the state file failed to parse |
 | `floor [path] --coverage-xml FILE` | raises `fail_under` in `pyproject.toml` to the achieved coverage, rounded down; never lowers it | the path is not a directory, a symlink was refused, or the coverage XML could not be read |
 

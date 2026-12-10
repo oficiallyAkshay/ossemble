@@ -19,10 +19,10 @@ Takes a need, or an existing repo, and leaves behind a public repo a stranger ca
 
 ## Every sitting, start here
 
-Run this before anything else, in the repo being built or hardened:
+Run this before anything else, from the repo being built or hardened. `<ossemble>` is the folder this skill is installed in, the one that holds this `SKILL.md`; the script lives there, never inside the target repo, and every command in the references calls it the same way:
 
 ```
-python3 scripts/ossemble resume
+python3 <ossemble>/scripts/ossemble resume
 ```
 
 It checks the environment, reads the stage from the repo, lists any gate the agent lowered (PRC-011), and names the next step. It never redoes work the repo already proves is done. (PRC-005)
@@ -36,6 +36,6 @@ It checks the environment, reads the stage from the repo, lists any gate the age
 | Who does what: scouts, builders, verifiers, judges, auditors | `references/agents.md` |
 | Picking security or hygiene tools for this repo | `references/tools.md` |
 | Host-specific facts and quirks | `references/hosts.md` |
-| Coining and screening a name | `python3 scripts/ossemble name CANDIDATE...` |
+| Coining and screening a name | `python3 <ossemble>/scripts/ossemble name CANDIDATE...` |
 
 Each reference file is a runbook in its own right, not repeated here. Open the one the situation calls for.

@@ -7,7 +7,7 @@ job: the full matrix on every push and pull request, the Codecov
 upload, and `diff-cover` at `--fail-under=100`. These jobs, every time:
 
 - **`checks`.** Runs the same hooks from `.pre-commit-config.yaml`
-  (ruff, actionlint, zizmor) over the whole tree, then a gitleaks
+  (ruff, ty, actionlint, zizmor) over the whole tree, then a gitleaks
   secrets scan over full history (not just the working tree).
 - **`pinact`.** At the finish stage, its own job beside the others:
   confirms every `uses:` is a full commit SHA whose version comment
@@ -41,8 +41,8 @@ set, CI-010) arms `gh pr merge --auto --rebase` on every pull request
 opened by `dependabot[bot]`; the branch ruleset's required `ci` check
 still has to pass before GitHub merges anything, so this only removes
 the manual click. It is only added once coverage is enforced at 100
-percent, `ci` is the required check, and every action is hash-pinned —
-true here, so the workflow is in.
+percent, `ci` is the required check, and every action is hash-pinned,
+all true here, so the workflow is in.
 
 The coverage floor itself lives in `pyproject.toml`'s
 `[tool.coverage.report] fail_under`, and is how `resume` and `audit`
@@ -52,7 +52,7 @@ lower means build. During the build stage it starts at 70
 wave, to whatever was actually achieved:
 
 ```
-python3 scripts/ossemble floor --coverage-xml coverage.xml
+python3 <ossemble>/scripts/ossemble floor --coverage-xml coverage.xml
 ```
 
 It never drops. The finish template
