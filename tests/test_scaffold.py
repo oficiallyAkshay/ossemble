@@ -902,3 +902,57 @@ class TestFinishStampWritesAllOrNothing:
         for line in finish_lines:
             assert "--var NAME=<name>" in line
             assert "--var COVERAGE_FLOOR=" in line
+
+
+def test_run_fails_one_line_and_writes_nothing_when_a_destination_cannot_be_read(
+    custom_templates, tmp_path, capsys
+) -> None:
+    (custom_templates / "a.txt").write_text("a\n", encoding="utf-8")
+    _write_manifest(
+        custom_templates,
+        [{"src": "a.txt", "dest": "a.txt", "set": "boot", "vars": [], "rules": []}],
+    )
+    (tmp_path / "a.txt").mkdir()
+
+    exit_code = scaffold.run(_make_args(path=str(tmp_path)))
+
+    assert exit_code == 1
+    assert capsys.readouterr().err.startswith("ossemble scaffold: cannot read a.txt: ")
+    assert (tmp_path / "a.txt").is_dir()
+
+
+def test_run_fails_one_line_and_leaves_no_partial_set_when_a_write_fails(
+    custom_templates, tmp_path, monkeypatch, capsys
+) -> None:
+    """A set of an upgrade, a new file in a new directory and a file whose write fails."""
+    for src, text in (("old.txt", "old\n"), ("new.txt", "new\n"), ("b.txt", "b\n")):
+        (custom_templates / src).write_text(text, encoding="utf-8")
+    _write_manifest(
+        custom_templates,
+        [
+            {"src": "old.txt", "dest": "a.txt", "set": "early", "vars": [], "rules": []},
+            {"src": "new.txt", "dest": "a.txt", "set": "boot", "vars": [], "rules": []},
+            {"src": "b.txt", "dest": "deep/er/b.txt", "set": "boot", "vars": [], "rules": []},
+            {"src": "b.txt", "dest": "z.txt", "set": "boot", "vars": [], "rules": []},
+        ],
+    )
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "a.txt").write_text("old\n", encoding="utf-8")
+    real_write_text = Path.write_text
+
+    def write_text(path, *args, **kwargs):
+        if path.name == "z.txt":
+            raise PermissionError(13, "Permission denied", str(path))
+        return real_write_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", write_text)
+
+    exit_code = scaffold.run(_make_args(path=str(target)))
+
+    err = capsys.readouterr().err
+    assert exit_code == 1
+    assert err.startswith("ossemble scaffold: cannot write the set, nothing was changed: ")
+    assert err.count("\n") == 1
+    assert sorted(path.name for path in target.iterdir()) == ["a.txt"]
+    assert (target / "a.txt").read_text(encoding="utf-8") == "old\n"
