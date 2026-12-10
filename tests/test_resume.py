@@ -200,7 +200,7 @@ def test_audit_and_resume_give_the_same_stage(tmp_path, pyproject) -> None:
         _write_pyproject(tmp_path, pyproject)
     stage, _ = resume._read_stage(tmp_path)
     assert stage == "unknown"
-    assert audit._stage(tmp_path) == stage
+    assert audit._gather_facts(tmp_path, use_api=False)["stage"] == stage
 
 
 # --- _read_state ---------------------------------------------------------------------------------
@@ -285,21 +285,26 @@ def test_audit_check_reports_not_available_when_audit_cannot_be_imported(
     monkeypatch, tmp_path
 ) -> None:
     monkeypatch.setitem(sys.modules, "audit", None)
-    assert resume._audit_check(tmp_path, {}) == ("audit not available", 0, None)
+    assert resume._audit_check(tmp_path, {}) == ("audit not available", 0, None, None)
 
 
-def test_audit_check_reports_not_available_when_gaps_is_missing(monkeypatch, tmp_path) -> None:
+def test_audit_check_fails_and_names_the_cause_when_gaps_is_missing(monkeypatch, tmp_path) -> None:
     monkeypatch.setitem(sys.modules, "audit", types.ModuleType("audit"))
-    assert resume._audit_check(tmp_path, {}) == ("audit not available", 0, None)
+    assert resume._audit_check(tmp_path, {}) == (
+        "audit failed",
+        0,
+        None,
+        "audit failed: module 'audit' has no attribute 'gaps'",
+    )
 
 
-def test_audit_check_reports_not_available_when_gaps_raises(monkeypatch, tmp_path) -> None:
+def test_audit_check_fails_and_names_the_cause_when_gaps_raises(monkeypatch, tmp_path) -> None:
     stub = types.ModuleType("audit")
     _set_module_attr(
         stub, "gaps", lambda path, use_api=False: (_ for _ in ()).throw(RuntimeError("broken"))
     )
     monkeypatch.setitem(sys.modules, "audit", stub)
-    assert resume._audit_check(tmp_path, {}) == ("audit not available", 0, None)
+    assert resume._audit_check(tmp_path, {}) == ("audit failed", 0, None, "audit failed: broken")
 
 
 def test_audit_check_reports_no_baseline_when_the_repo_has_no_commits(
@@ -308,7 +313,7 @@ def test_audit_check_reports_no_baseline_when_the_repo_has_no_commits(
     _stub_audit(monkeypatch, tmp_path, ["CI-001"])
     _init_git_repo(tmp_path, commit=False)
 
-    regressions, gap_count, new_baseline = resume._audit_check(tmp_path, {})
+    regressions, gap_count, new_baseline, _error = resume._audit_check(tmp_path, {})
 
     assert regressions == "no baseline"
     assert gap_count == 1
@@ -321,7 +326,7 @@ def test_audit_check_reports_none_and_a_new_baseline_when_none_was_recorded(
     _stub_audit(monkeypatch, tmp_path, ["CI-001", "STR-001"])
     _init_git_repo(tmp_path)
 
-    regressions, gap_count, new_baseline = resume._audit_check(tmp_path, {})
+    regressions, gap_count, new_baseline, _error = resume._audit_check(tmp_path, {})
 
     assert regressions == "none"
     assert gap_count == 2
@@ -338,7 +343,7 @@ def test_audit_check_reports_a_regression_for_a_gap_absent_from_the_baseline(
     _init_git_repo(tmp_path)
     state = {"checks": {"audit": {"commit": "old", "hash": "old", "gaps": ["CI-001"]}}}
 
-    regressions, gap_count, new_baseline = resume._audit_check(tmp_path, state)
+    regressions, gap_count, new_baseline, _error = resume._audit_check(tmp_path, state)
 
     assert regressions == "STR-001"
     assert gap_count == 2
@@ -351,7 +356,7 @@ def test_audit_check_reports_none_when_the_baseline_has_no_new_gaps(monkeypatch,
     _init_git_repo(tmp_path)
     state = {"checks": {"audit": {"commit": "old", "hash": "old", "gaps": ["CI-001", "STR-001"]}}}
 
-    regressions, gap_count, new_baseline = resume._audit_check(tmp_path, state)
+    regressions, gap_count, new_baseline, _error = resume._audit_check(tmp_path, state)
 
     assert regressions == "none"
     assert gap_count == 1
@@ -754,3 +759,101 @@ def test_read_state_keeps_the_keys_that_are_fine_when_one_it_reads_has_the_wrong
     assert state == {"optins": ["NPM_TOKEN"], "gos": ["x"]}
     assert error is not None
     assert "lowered" in error
+
+
+# --- failures named, never a traceback ----------------------------------------------------------
+
+
+def _use_the_real_audit(monkeypatch) -> None:
+    """Let `_audit_check`'s lazy `import audit` find the real module."""
+    monkeypatch.setitem(sys.modules, "audit", audit)
+
+
+def test_run_exits_one_and_names_the_cause_when_rules_json_is_malformed(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    _all_tools_present(monkeypatch)
+    _fake_git_config(monkeypatch, "1+owner@users.noreply.github.com\n")
+    _use_the_real_audit(monkeypatch)
+    bad_rules = tmp_path.parent / f"{tmp_path.name}-bad-rules.json"
+    bad_rules.write_text("[{", encoding="utf-8")
+    monkeypatch.setattr(audit, "rules_path", lambda: bad_rules)
+
+    exit_code = resume.run(argparse.Namespace(path=str(tmp_path), json=False))
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "ossemble resume: audit failed: cannot read rules/rules.json: " in captured.err
+    assert "Traceback" not in captured.err
+    assert "regressions: audit failed" in captured.out
+    assert not (tmp_path / ".ossemble" / "state.json").exists()
+
+
+def test_run_exits_one_and_names_the_file_when_a_repo_file_is_not_utf8(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    _all_tools_present(monkeypatch)
+    _fake_git_config(monkeypatch, "1+owner@users.noreply.github.com\n")
+    _use_the_real_audit(monkeypatch)
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "ci.yml").write_bytes(b"name: caf\xe9\n")
+
+    exit_code = resume.run(argparse.Namespace(path=str(tmp_path), json=False))
+
+    err = capsys.readouterr().err
+    assert exit_code == 1
+    assert "ossemble resume: audit failed: " in err
+    assert "ci.yml is not UTF-8 text" in err
+    assert "Traceback" not in err
+
+
+@pytest.mark.parametrize("content", ["[1, 2]", '"text"', "5"], ids=["list", "string", "number"])
+def test_run_exits_one_and_names_the_cause_when_the_state_file_is_not_an_object(
+    monkeypatch, tmp_path, capsys, content
+) -> None:
+    _all_tools_present(monkeypatch)
+    _fake_git_config(monkeypatch, "1+owner@users.noreply.github.com\n")
+    _use_the_real_audit(monkeypatch)
+    state_dir = tmp_path / ".ossemble"
+    state_dir.mkdir()
+    (state_dir / "state.json").write_text(content, encoding="utf-8")
+
+    exit_code = resume.run(argparse.Namespace(path=str(tmp_path), json=False))
+
+    err = capsys.readouterr().err
+    assert exit_code == 1
+    assert "ossemble resume: .ossemble/state.json must hold a JSON object" in err
+    assert "audit failed" not in err
+    assert (state_dir / "state.json").read_text(encoding="utf-8") == content
+
+
+def test_run_exits_one_with_a_message_when_git_times_out(monkeypatch, tmp_path, capsys) -> None:
+    _all_tools_present(monkeypatch)
+    _write_pyproject(tmp_path, 70)
+    monkeypatch.setitem(sys.modules, "audit", None)
+
+    def time_out(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+    monkeypatch.setattr(resume._git.subprocess, "run", time_out)
+
+    exit_code = resume.run(argparse.Namespace(path=str(tmp_path), json=False))
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert captured.err == "ossemble: git config user.email timed out after 10 seconds\n"
+    assert "identity: not a no-reply git identity" in captured.out
+
+
+def test_read_state_reports_optins_and_noreply_since_with_the_wrong_shape(tmp_path) -> None:
+    state_dir = tmp_path / ".ossemble"
+    state_dir.mkdir()
+    (state_dir / "state.json").write_text(
+        json.dumps({"scope": "x", "optins": "TOKEN", "noreply_since": 5}), encoding="utf-8"
+    )
+
+    state, error = resume._read_state(tmp_path)
+
+    assert state == {"scope": "x"}
+    assert error == ".ossemble/state.json has the wrong shape for: noreply_since, optins"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 from pathlib import Path
@@ -139,7 +140,10 @@ def _plan_one(root: Path, dest: str, content: str, known_contents: list[str]) ->
     full_dest = root / dest
     if not full_dest.exists():
         return "create"
-    current_text = full_dest.read_text(encoding="utf-8")
+    try:
+        current_text = full_dest.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise ScaffoldError(f"cannot read {dest}: {error}") from error
     if current_text == content:
         return "unchanged"
     if current_text in known_contents:
@@ -182,10 +186,38 @@ def _scaffold(args: argparse.Namespace) -> int:
 
     if any_drift or (args.check and pending):
         return 1
-    for full_dest, content in pending:
-        full_dest.parent.mkdir(parents=True, exist_ok=True)
-        full_dest.write_text(content, encoding="utf-8")
+    _write_set(pending)
     return 0
+
+
+def _write_set(pending: list[tuple[Path, str]]) -> None:
+    """Write every pending file, or on a failed write put back what was there and raise.
+
+    Each file's earlier text (None when it did not exist) and each directory
+    made for it are recorded before the write, so a failure part way through
+    the set undoes the writes before it and leaves no partial set behind.
+    """
+    written: list[tuple[Path, str | None]] = []
+    made_dirs: list[Path] = []
+    try:
+        for full_dest, content in pending:
+            new_dirs = [parent for parent in full_dest.parents if not parent.exists()]
+            full_dest.parent.mkdir(parents=True, exist_ok=True)
+            made_dirs.extend(reversed(new_dirs))
+            previous = full_dest.read_text(encoding="utf-8") if full_dest.exists() else None
+            written.append((full_dest, previous))
+            full_dest.write_text(content, encoding="utf-8")
+    except OSError as error:
+        for path, previous in reversed(written):
+            with contextlib.suppress(OSError):
+                if previous is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_text(previous, encoding="utf-8")
+        for directory in reversed(made_dirs):
+            with contextlib.suppress(OSError):
+                directory.rmdir()
+        raise ScaffoldError(f"cannot write the set, nothing was changed: {error}") from error
 
 
 def run(args: argparse.Namespace) -> int:

@@ -38,10 +38,25 @@ _TOOLS = ("git", "gh", "uv")
 _NOREPLY_SUFFIX = "@users.noreply.github.com"
 _STATE_RELATIVE_PATH = ".ossemble/state.json"
 ALLOWED_STATE_KEYS = frozenset(
-    {"scope", "shapes", "optins", "prior_art", "gos", "lowered", "findings", "checks"}
+    {
+        "scope",
+        "shapes",
+        "optins",
+        "prior_art",
+        "gos",
+        "lowered",
+        "findings",
+        "checks",
+        "noreply_since",
+    }
 )
-_LIST_KEYS = ("lowered",)
-_DICT_KEYS = ("checks",)
+# The keys a reader relies on, and the JSON types each may hold.
+_STATE_SHAPES = {
+    "lowered": (list,),
+    "checks": (dict,),
+    "optins": (list, dict),
+    "noreply_since": (str,),
+}
 _FINISH_COVERAGE_FLOOR = 100
 
 
@@ -67,7 +82,7 @@ def run(args: argparse.Namespace) -> int:
     stage, coverage_floor = _read_stage(path)
     state, state_error = _read_state(path)
     lowered = state.get("lowered", [])
-    regressions, gap_count, new_baseline = _audit_check(path, state)
+    regressions, gap_count, new_baseline, audit_error = _audit_check(path, state)
     next_step = _next_step(environment, stage, lowered)
 
     report = {
@@ -80,8 +95,9 @@ def run(args: argparse.Namespace) -> int:
         "next_step": next_step,
     }
 
-    if state_error:
-        print(f"ossemble resume: {state_error}", file=sys.stderr)
+    errors = [error for error in (state_error, audit_error) if error]
+    for error in errors:
+        print(f"ossemble resume: {error}", file=sys.stderr)
 
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))
@@ -89,10 +105,10 @@ def run(args: argparse.Namespace) -> int:
         for line in _format_report(report):
             print(line)
 
-    if new_baseline is not None and state_error is None:
+    if new_baseline is not None and not errors:
         _write_baseline(path, new_baseline)
 
-    return 0 if environment["ok"] and state_error is None else 1
+    return 0 if environment["ok"] and not errors else 1
 
 
 def _check_environment(path: Path) -> dict:
@@ -135,21 +151,27 @@ def stage_from_config(config: dict | None) -> tuple[str, float | None]:
 
 
 def _read_state(path: Path) -> tuple[dict, str | None]:
-    """Read and shape-check .ossemble/state.json, defaulting to empty if absent."""
+    """The one reader of .ossemble/state.json: parse and shape-check it, empty if absent.
+
+    `resume` and every `audit` probe that reads the state file go through
+    here, so a file that is not a JSON object, or a key of the wrong type,
+    reads the same way everywhere: the keys that are fine, and one error.
+    """
     state_file = path / _STATE_RELATIVE_PATH
     if state_file.is_symlink():
         return {}, f"{_STATE_RELATIVE_PATH} is a symlink, refused"
     if not state_file.exists():
         return {}, None
     try:
-        data = json.loads(state_file.read_text())
-    except (OSError, json.JSONDecodeError) as error:
+        data = json.loads(state_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
         return {}, f"{_STATE_RELATIVE_PATH} could not be read: {error}"
     if not isinstance(data, dict):
         return {}, f"{_STATE_RELATIVE_PATH} must hold a JSON object"
     problems = sorted(
-        [key for key in _LIST_KEYS if key in data and not isinstance(data[key], list)]
-        + [key for key in _DICT_KEYS if key in data and not isinstance(data[key], dict)]
+        key
+        for key, types in _STATE_SHAPES.items()
+        if key in data and not isinstance(data[key], types)
     )
     if problems:
         kept = {key: value for key, value in data.items() if key not in problems}
@@ -157,25 +179,27 @@ def _read_state(path: Path) -> tuple[dict, str | None]:
     return data, None
 
 
-def _audit_check(path: Path, state: dict) -> tuple[str, int, dict | None]:
+def _audit_check(path: Path, state: dict) -> tuple[str, int, dict | None, str | None]:
     """Run a live audit and compare it to the recorded baseline.
 
     Returns (regressions text, current gap count, the new `checks.audit`
-    baseline to write back, or None when there is nothing to write).
+    baseline to write back or None when there is nothing to write, and the
+    cause when the audit itself failed, such as a malformed rules.json or a
+    file that is not UTF-8).
     """
     try:
         import audit as audit_module
     except ImportError:
-        return "audit not available", 0, None
+        return "audit not available", 0, None, None
 
     try:
         gap_ids = sorted(row["id"] for row in audit_module.gaps(path))
-    except (AttributeError, TypeError, ValueError, KeyError, RuntimeError, OSError):
-        return "audit not available", 0, None
+    except (AttributeError, TypeError, ValueError, KeyError, RuntimeError, OSError) as error:
+        return "audit failed", 0, None, f"audit failed: {error}"
 
     commit = _head_commit(path)
     if commit is None:
-        return "no baseline", len(gap_ids), None
+        return "no baseline", len(gap_ids), None, None
 
     baseline = state.get("checks", {}).get("audit") or {}
     if baseline:
@@ -189,7 +213,7 @@ def _audit_check(path: Path, state: dict) -> tuple[str, int, dict | None]:
         "hash": _rules_hash(audit_module),
         "gaps": gap_ids,
     }
-    return regressions, len(gap_ids), new_baseline
+    return regressions, len(gap_ids), new_baseline, None
 
 
 def _head_commit(path: Path) -> str | None:
@@ -214,17 +238,8 @@ def _write_baseline(path: Path, new_baseline: dict) -> None:
     state_file = path / _STATE_RELATIVE_PATH
     if state_file.is_symlink():
         return
-    try:
-        raw = state_file.read_text(encoding="utf-8") if state_file.exists() else "{}"
-        data = json.loads(raw)
-        if not isinstance(data, dict):
-            data = {}
-    except (OSError, json.JSONDecodeError):
-        data = {}
-
-    checks = data.get("checks")
-    data["checks"] = checks if isinstance(checks, dict) else {}
-    data["checks"]["audit"] = new_baseline
+    data, _error = _read_state(path)
+    data.setdefault("checks", {})["audit"] = new_baseline
 
     try:
         state_file.parent.mkdir(parents=True, exist_ok=True)

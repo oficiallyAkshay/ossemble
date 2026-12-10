@@ -582,3 +582,21 @@ def test_run_names_the_owner_pick_route_when_a_name_breaks_the_rule(monkeypatch,
     name.run(argparse.Namespace(candidates=["mission-status"], json=False))
 
     assert "rerun with --owner-pick" in capsys.readouterr().err
+
+
+def test_screen_runs_a_candidates_four_checks_in_parallel(monkeypatch) -> None:
+    """Each fake check waits for the other three; run one after another they would never meet."""
+    import threading
+
+    barrier = threading.Barrier(4, timeout=5)
+
+    def meet(*_args, **_kwargs) -> str:
+        barrier.wait()
+        return "free"
+
+    for check in ("_check_npm", "_check_pypi", "_check_github_user", "_check_github_repo"):
+        monkeypatch.setattr(name, check, meet)
+
+    result = name._screen("widget", use_gh=False)
+
+    assert result["status"] == "free"

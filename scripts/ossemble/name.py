@@ -3,8 +3,8 @@
 Screens each candidate name against npm, PyPI (and its normalised twins),
 a GitHub user or org, and an exact-name GitHub repository search. A
 candidate is free only when every check comes back free on every
-candidate; a taken, invalid or errored check exits 1. Registries are
-checked before GitHub, and GitHub calls go through `gh api` when it is on
+candidate; a taken, invalid or errored check exits 1. A candidate's four
+checks run in parallel, and GitHub calls go through `gh api` when it is on
 PATH. When `gh api` itself is refused or otherwise fails for a GitHub
 check, that check falls back once to a plain unauthenticated request
 against the public GitHub API before it is counted as an error.
@@ -20,6 +20,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -104,13 +105,16 @@ def run(args: argparse.Namespace) -> int:
 
 
 def _screen(candidate: str, *, use_gh: bool) -> dict:
-    """Run every check for one candidate and combine them into one result."""
-    checks = {
-        "npm": _check_npm(candidate),
-        "pypi": _check_pypi(candidate),
-        "github_user": _check_github_user(candidate, use_gh=use_gh),
-        "github_repo": _check_github_repo(candidate, use_gh=use_gh),
+    """Run every check for one candidate, in parallel, and combine them into one result."""
+    probes: dict[str, Callable[[], str]] = {
+        "npm": lambda: _check_npm(candidate),
+        "pypi": lambda: _check_pypi(candidate),
+        "github_user": lambda: _check_github_user(candidate, use_gh=use_gh),
+        "github_repo": lambda: _check_github_repo(candidate, use_gh=use_gh),
     }
+    with ThreadPoolExecutor(max_workers=len(probes)) as pool:
+        futures = {check: pool.submit(probe) for check, probe in probes.items()}
+        checks = {check: future.result() for check, future in futures.items()}
     if any(checks[name] == "taken" for name in _CHECK_ORDER):
         status = "taken"
     elif any(checks[name] == "error" for name in _CHECK_ORDER):

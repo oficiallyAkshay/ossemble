@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -415,6 +416,7 @@ def test_run_evaluates_an_api_rule_when_the_api_flag_is_given(
     stub_rules(
         monkeypatch, tmp_path, [_rule(check="api", probe="auto_merge_and_delete_branch_enabled")]
     )
+    monkeypatch.setattr(audit, "_remote_owner_repo", lambda root: "octocat/repo")
     monkeypatch.setattr(
         audit,
         "_gh_api",
@@ -669,12 +671,12 @@ def test_applies_returns_false_when_a_when_condition_does_not_match_the_facts() 
 
 
 def test_has_workflows_is_false_when_the_workflows_directory_is_absent(tmp_path) -> None:
-    assert audit._has_workflows(tmp_path) is False
+    assert audit._gather_facts(tmp_path, use_api=False)["has_workflows"] is False
 
 
 def test_has_workflows_is_true_when_a_workflow_file_exists(tmp_path) -> None:
     workflow(tmp_path, "name: ci\n")
-    assert audit._has_workflows(tmp_path) is True
+    assert audit._gather_facts(tmp_path, use_api=False)["has_workflows"] is True
 
 
 def test_workflow_files_is_empty_when_the_workflows_directory_is_absent(tmp_path) -> None:
@@ -692,17 +694,17 @@ def test_workflow_files_skips_a_symlinked_workflow(tmp_path) -> None:
 
 
 def test_stage_is_unknown_when_pyproject_toml_is_missing(tmp_path) -> None:
-    assert audit._stage(tmp_path) == "unknown"
+    assert audit._gather_facts(tmp_path, use_api=False)["stage"] == "unknown"
 
 
 def test_stage_is_finish_once_the_coverage_floor_reaches_100(tmp_path) -> None:
     write(tmp_path, "pyproject.toml", "[tool.coverage.report]\nfail_under = 100\n")
-    assert audit._stage(tmp_path) == "finish"
+    assert audit._gather_facts(tmp_path, use_api=False)["stage"] == "finish"
 
 
 def test_stage_is_build_below_the_coverage_floor_of_100(tmp_path) -> None:
     write(tmp_path, "pyproject.toml", "[tool.coverage.report]\nfail_under = 99\n")
-    assert audit._stage(tmp_path) == "build"
+    assert audit._gather_facts(tmp_path, use_api=False)["stage"] == "build"
 
 
 def test_load_toml_returns_none_for_a_symlink(tmp_path) -> None:
@@ -715,15 +717,6 @@ def test_load_toml_returns_none_for_a_symlink(tmp_path) -> None:
 def test_load_toml_returns_none_for_invalid_toml(tmp_path) -> None:
     path = write(tmp_path, "bad.toml", "not = [valid")
     assert audit._load_toml(path) is None
-
-
-def test_load_json_returns_none_when_the_file_is_missing(tmp_path) -> None:
-    assert audit._load_json(tmp_path / "missing.json") is None
-
-
-def test_load_json_returns_none_for_invalid_json(tmp_path) -> None:
-    path = write(tmp_path, "bad.json", "not json")
-    assert audit._load_json(path) is None
 
 
 def test_read_text_returns_none_when_the_file_is_missing(tmp_path) -> None:
@@ -2725,12 +2718,6 @@ def test_auto_merge_and_delete_branch_enabled_passes_when_both_are_on(tmp_path) 
     )
 
 
-def test_auto_merge_and_delete_branch_enabled_fails_when_repo_settings_are_unavailable(
-    tmp_path,
-) -> None:
-    assert audit.auto_merge_and_delete_branch_enabled(tmp_path, facts()) is not None
-
-
 def test_auto_merge_and_delete_branch_enabled_fails_when_auto_merge_is_off(tmp_path) -> None:
     settings = {"allow_auto_merge": False, "delete_branch_on_merge": True}
     assert (
@@ -2754,10 +2741,6 @@ def test_merge_strategy_is_rebase_only_passes_for_rebase_only(tmp_path) -> None:
         "allow_merge_commit": False,
     }
     assert audit.merge_strategy_is_rebase_only(tmp_path, facts(repo_settings=settings)) is None
-
-
-def test_merge_strategy_is_rebase_only_fails_when_repo_settings_are_unavailable(tmp_path) -> None:
-    assert audit.merge_strategy_is_rebase_only(tmp_path, facts()) is not None
 
 
 def test_merge_strategy_is_rebase_only_fails_when_rebase_merge_is_off(tmp_path) -> None:
@@ -2784,10 +2767,6 @@ def test_wiki_and_projects_disabled_passes_when_both_are_off(tmp_path) -> None:
     assert audit.wiki_and_projects_disabled(tmp_path, facts(repo_settings=settings)) is None
 
 
-def test_wiki_and_projects_disabled_fails_when_repo_settings_are_unavailable(tmp_path) -> None:
-    assert audit.wiki_and_projects_disabled(tmp_path, facts()) is not None
-
-
 def test_wiki_and_projects_disabled_fails_when_the_wiki_is_on(tmp_path) -> None:
     settings = {"has_wiki": True, "has_projects": False}
     assert audit.wiki_and_projects_disabled(tmp_path, facts(repo_settings=settings)) is not None
@@ -2806,12 +2785,6 @@ def test_dependabot_alerts_and_security_updates_enabled_passes_when_enabled(tmp_
         )
         is None
     )
-
-
-def test_dependabot_alerts_and_security_updates_enabled_fails_when_repo_settings_are_unavailable(
-    tmp_path,
-) -> None:
-    assert audit.dependabot_alerts_and_security_updates_enabled(tmp_path, facts()) is not None
 
 
 def test_dependabot_alerts_and_security_updates_enabled_fails_when_disabled(tmp_path) -> None:
@@ -2899,10 +2872,6 @@ def test_topics_are_set_fails_without_topics(tmp_path) -> None:
     assert audit.topics_are_set(tmp_path, facts(repo_settings=settings)) is not None
 
 
-def test_topics_are_set_fails_when_repo_settings_are_unavailable(tmp_path) -> None:
-    assert audit.topics_are_set(tmp_path, facts()) is not None
-
-
 def test_secret_scanning_and_push_protection_enabled_passes_when_both_are_on(tmp_path) -> None:
     settings = {
         "security_and_analysis": {
@@ -2914,12 +2883,6 @@ def test_secret_scanning_and_push_protection_enabled_passes_when_both_are_on(tmp
         audit.secret_scanning_and_push_protection_enabled(tmp_path, facts(repo_settings=settings))
         is None
     )
-
-
-def test_secret_scanning_and_push_protection_enabled_fails_when_repo_settings_are_unavailable(
-    tmp_path,
-) -> None:
-    assert audit.secret_scanning_and_push_protection_enabled(tmp_path, facts()) is not None
 
 
 def test_secret_scanning_and_push_protection_enabled_fails_when_secret_scanning_is_off(
@@ -2965,12 +2928,6 @@ def test_secret_scanning_and_push_protection_enabled_fails_when_security_and_ana
 def test_copilot_autofix_for_codeql_enabled_passes_when_enabled(tmp_path) -> None:
     settings = {"security_and_analysis": {"copilot_autofix": {"status": "enabled"}}}
     assert audit.copilot_autofix_for_codeql_enabled(tmp_path, facts(repo_settings=settings)) is None
-
-
-def test_copilot_autofix_for_codeql_enabled_fails_when_repo_settings_are_unavailable(
-    tmp_path,
-) -> None:
-    assert audit.copilot_autofix_for_codeql_enabled(tmp_path, facts()) is not None
 
 
 def test_copilot_autofix_for_codeql_enabled_fails_when_disabled(tmp_path) -> None:
@@ -3254,3 +3211,244 @@ def test_audit_of_a_python_repo_without_pyproject_still_flags_str_001(tmp_path) 
     rows = audit.gaps(tmp_path)
 
     assert "STR-001" in {row["id"] for row in rows}
+
+
+# ------------------------------------------- unverified GitHub settings without an origin to read
+
+_API_RULE_IDS = [
+    "CI-001",
+    "CI-002",
+    "NO-004",
+    "SET-001",
+    "SET-002",
+    "SET-003",
+    "SET-004",
+    "SET-005",
+    "SET-006",
+    "SET-007",
+]
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [None, "https://github.com/octocat/my.repo.git", "https://github.com/octocat/repo/"],
+    ids=["no-origin", "dotted-name", "trailing-slash"],
+)
+def test_run_with_api_lists_every_settings_and_ruleset_rule_unverified_without_a_readable_origin(
+    tmp_path, capsys, monkeypatch, origin
+) -> None:
+    init_git_repo(tmp_path)
+    if origin is not None:
+        subprocess.run(["git", "remote", "add", "origin", origin], cwd=tmp_path, check=True)
+
+    def no_gh(path):
+        raise AssertionError(f"gh api {path} was called")
+
+    monkeypatch.setattr(audit, "_gh_api", no_gh)
+
+    audit.run(argparse.Namespace(path=str(tmp_path), as_json=True, api=True))
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["unverified"] == _API_RULE_IDS
+    assert not {row["id"] for row in payload["gaps"]} & set(_API_RULE_IDS)
+
+
+# ------------------------------------------- workflow rules at any indentation
+
+_TWO_SPACE_WORKFLOW = """\
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions: {}
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: suzuki-shunsuke/pinact-action@0123456789abcdef0123456789abcdef01234567 # v1
+        with:
+          verify: "true"
+# a comment at the left edge does not end the jobs block
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo lint
+"""
+
+_WORKFLOW_PROBES = {
+    "HRD-003": audit.job_timeout_minutes_set,
+    "CI-003": audit.concurrency_keyed_by_ref_on_pr_and_sha_on_push,
+    "CI-004": audit.ci_gate_job_fails_closed,
+    "HRD-014": audit.pinact_verify_runs_on_pull_request,
+}
+
+
+def _workflow_rule_results(root: Path, text: str) -> dict:
+    workflow(root, text)
+    return {rule_id: probe(root, facts()) for rule_id, probe in _WORKFLOW_PROBES.items()}
+
+
+def test_workflow_rules_give_the_same_results_at_two_and_four_spaces(tmp_path) -> None:
+    four_space = re.sub(
+        r"^( +)", lambda match: match.group(1) * 2, _TWO_SPACE_WORKFLOW, flags=re.MULTILINE
+    )
+    (tmp_path / "two").mkdir()
+    (tmp_path / "four").mkdir()
+
+    two = _workflow_rule_results(tmp_path / "two", _TWO_SPACE_WORKFLOW)
+    four = _workflow_rule_results(tmp_path / "four", four_space)
+
+    assert two == {
+        "HRD-003": (".github/workflows/ci.yml", "job 'lint' has no timeout-minutes"),
+        "CI-003": None,
+        "CI-004": (".github/workflows/ci.yml", "no job runs regardless of its dependencies"),
+        "HRD-014": None,
+    }
+    assert four == two
+
+
+def test_jobs_ends_at_the_next_top_level_key(tmp_path) -> None:
+    text = "jobs:\n    build:\n        runs-on: x\nenv:\n    FOO: bar\n"
+    assert list(audit._jobs(text)) == ["build"]
+
+
+def test_jobs_is_empty_for_a_jobs_key_with_nothing_under_it() -> None:
+    assert audit._jobs("jobs:\nname: ci\n") == {}
+
+
+# ------------------------------------------- no-reply author email over the history
+
+
+def _commit(root: Path, email: str, message: str) -> str:
+    subprocess.run(["git", "config", "user.email", email], cwd=root, check=True)
+    write(root, "log.txt", message)
+    subprocess.run(["git", "add", "log.txt"], cwd=root, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", message], cwd=root, check=True)
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
+def _history_with_a_personal_commit_under_the_newest(root: Path) -> dict[str, str]:
+    """First (personal) -> start (no-reply) -> middle (personal) -> newest (no-reply)."""
+    init_git_repo(root, author_email="person@example.com")
+    shas = {
+        "start": _commit(root, "1+owner@users.noreply.github.com", "start"),
+        "middle": _commit(root, "person@example.com", "middle"),
+    }
+    shas["newest"] = _commit(root, "1+owner@users.noreply.github.com", "newest")
+    return shas
+
+
+def test_commit_identity_is_noreply_fails_on_a_commit_older_than_the_newest(tmp_path) -> None:
+    shas = _history_with_a_personal_commit_under_the_newest(tmp_path)
+
+    result = audit.commit_identity_is_noreply(tmp_path, facts())
+
+    assert result == (
+        ".",
+        (
+            f"commit {shas['middle'][:12]} has an author email that is not a no-reply address: "
+            "person@example.com"
+        ),
+    )
+
+
+def test_commit_identity_is_noreply_fails_on_an_older_commit_after_the_starting_commit(
+    tmp_path,
+) -> None:
+    shas = _history_with_a_personal_commit_under_the_newest(tmp_path)
+    write(tmp_path, ".ossemble/state.json", json.dumps({"noreply_since": shas["start"]}))
+
+    result = audit.commit_identity_is_noreply(tmp_path, facts())
+
+    assert result is not None
+    assert result[1].startswith(f"commit {shas['middle'][:12]} ")
+
+
+def test_commit_identity_is_noreply_passes_when_every_commit_after_the_start_is_noreply(
+    tmp_path,
+) -> None:
+    shas = _history_with_a_personal_commit_under_the_newest(tmp_path)
+    write(tmp_path, ".ossemble/state.json", json.dumps({"noreply_since": shas["middle"]}))
+
+    assert audit.commit_identity_is_noreply(tmp_path, facts()) is None
+
+
+def test_commit_identity_is_noreply_fails_when_the_starting_commit_is_unknown(tmp_path) -> None:
+    init_git_repo(tmp_path)
+    write(tmp_path, ".ossemble/state.json", json.dumps({"noreply_since": "0" * 40}))
+
+    result = audit.commit_identity_is_noreply(tmp_path, facts())
+
+    assert result == (".", f"cannot read the commits after noreply_since {'0' * 40}")
+
+
+def test_commit_identity_is_noreply_fails_for_a_repo_with_no_commits(tmp_path) -> None:
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+
+    result = audit.commit_identity_is_noreply(tmp_path, facts())
+
+    assert result == (".", "no commit history found to check the author identity")
+
+
+# ------------------------------------------- clear errors, one state-file reader
+
+
+def test_state_file_holds_only_allowed_keys_fails_for_a_state_file_that_is_not_an_object(
+    tmp_path,
+) -> None:
+    write(tmp_path, ".ossemble/state.json", "[1, 2]")
+
+    result = audit.state_file_holds_only_allowed_keys(tmp_path, facts())
+
+    assert result == (".ossemble/state.json", ".ossemble/state.json must hold a JSON object")
+
+
+def test_state_probes_read_a_list_state_file_without_raising(tmp_path) -> None:
+    write(tmp_path, ".ossemble/state.json", '["lowered"]')
+    workflow(tmp_path, "jobs:\n  a:\n    env:\n      T: ${{ secrets.NPM_TOKEN }}\n")
+
+    assert audit.no_gate_lowering_left_open_at_finish_stage(tmp_path, facts()) is None
+    assert audit.zero_tokens_beyond_builtin_github_token(tmp_path, facts()) is not None
+
+
+def test_read_text_raises_a_value_error_naming_a_file_that_is_not_utf8(tmp_path) -> None:
+    path = tmp_path / "bad.md"
+    path.write_bytes(b"caf\xe9\n")
+
+    with pytest.raises(ValueError, match=r"bad\.md is not UTF-8 text"):
+        audit._read_text(path)
+
+
+def test_run_fails_one_line_on_stderr_when_a_workflow_is_not_utf8(tmp_path, capsys) -> None:
+    write(tmp_path, ".github/workflows/ci.yml", "")
+    (tmp_path / ".github" / "workflows" / "ci.yml").write_bytes(b"name: caf\xe9\n")
+
+    exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
+
+    err = capsys.readouterr().err
+    assert exit_code == 1
+    assert err.startswith("ossemble audit: ")
+    assert "ci.yml is not UTF-8 text" in err
+    assert err.count("\n") == 1
+
+
+@pytest.mark.parametrize("rules", [{"id": "X"}, ["X"]], ids=["object", "string-rule"])
+def test_run_fails_one_line_on_stderr_for_rules_json_of_the_wrong_shape(
+    tmp_path, capsys, monkeypatch, rules
+) -> None:
+    rules_file = write(tmp_path.parent, f"{tmp_path.name}-shape/rules.json", json.dumps(rules))
+    monkeypatch.setattr(audit, "rules_path", lambda: rules_file)
+
+    exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
+
+    assert exit_code == 1
+    assert capsys.readouterr().err == (
+        "ossemble audit: rules/rules.json must hold a list of JSON objects\n"
+    )
