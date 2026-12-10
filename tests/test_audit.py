@@ -2140,14 +2140,20 @@ def test_dependency_audit_workflow_separate_and_scheduled_keeps_looking_past_an_
     assert audit.dependency_audit_workflow_separate_and_scheduled(tmp_path, facts()) is not None
 
 
-def test_diff_cover_runs_on_one_ci_leg_passes_when_a_step_runs_it(tmp_path) -> None:
+def test_coverage_uploads_on_one_ci_leg_passes_when_a_step_uploads_to_codecov(tmp_path) -> None:
+    workflow(
+        tmp_path,
+        "jobs:\n  test:\n    steps:\n      - uses: codecov/codecov-action@abc # v7\n",
+    )
+    assert audit.coverage_uploads_on_one_ci_leg(tmp_path, facts()) is None
+
+
+def test_coverage_uploads_on_one_ci_leg_fails_when_only_diff_cover_runs(tmp_path) -> None:
     workflow(tmp_path, "jobs:\n  test:\n    steps:\n      - run: diff-cover coverage.xml\n")
-    assert audit.diff_cover_runs_on_one_ci_leg(tmp_path, facts()) is None
-
-
-def test_diff_cover_runs_on_one_ci_leg_fails_when_no_step_runs_it(tmp_path) -> None:
-    workflow(tmp_path, "jobs:\n  test:\n    steps:\n      - run: pytest\n")
-    assert audit.diff_cover_runs_on_one_ci_leg(tmp_path, facts()) is not None
+    assert audit.coverage_uploads_on_one_ci_leg(tmp_path, facts()) == (
+        ".github/workflows",
+        "no workflow uploads coverage to Codecov",
+    )
 
 
 def test_full_interpreter_matrix_everywhere_passes_for_an_unconditional_matrix(tmp_path) -> None:

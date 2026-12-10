@@ -947,12 +947,12 @@ def dependency_audit_workflow_separate_and_scheduled(root: Path, facts: dict) ->
     return (".github/workflows", "no separate, weekly, pyproject.toml-triggered pip-audit workflow")
 
 
-def diff_cover_runs_on_one_ci_leg(root: Path, facts: dict) -> ProbeResult:
-    """Confirm diff-cover runs on one CI leg at the finish stage."""
+def coverage_uploads_on_one_ci_leg(root: Path, facts: dict) -> ProbeResult:
+    """Confirm one CI leg uploads coverage to Codecov at the finish stage."""
     for _path, text in _cached(facts, "workflow_items", lambda: _workflow_item_list(root)):
-        if "diff-cover" in text:
+        if "codecov/codecov-action@" in text:
             return None
-    return (".github/workflows", "no workflow runs diff-cover")
+    return (".github/workflows", "no workflow uploads coverage to Codecov")
 
 
 def full_interpreter_matrix_everywhere(root: Path, facts: dict) -> ProbeResult:
@@ -1399,7 +1399,7 @@ PROBES = {
         concurrency_keyed_by_ref_on_pr_and_sha_on_push,
         ci_gate_job_fails_closed,
         dependency_audit_workflow_separate_and_scheduled,
-        diff_cover_runs_on_one_ci_leg,
+        coverage_uploads_on_one_ci_leg,
         full_interpreter_matrix_everywhere,
         readme_has_no_ci_badge_code_or_workflow_link_before_content,
         readme_headings_are_only_the_fixed_set,

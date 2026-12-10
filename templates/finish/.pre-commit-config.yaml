@@ -2,6 +2,12 @@
 # version matches clonometer's pin; gitleaks, actionlint and zizmor are
 # standalone tools pre-commit installs on its own and have no
 # pyproject.toml pin to match.
+#
+# `pre-commit install` sets up both hooks: the fast checks on each commit,
+# and the test suite on each push, so a push that breaks a test stops on
+# the developer's machine, not a CI round later.
+default_install_hook_types: [pre-commit, pre-push]
+
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.16.8
@@ -22,6 +28,16 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      # The whole suite, on push only: about 14 seconds, too slow for each
+      # commit. `pre-commit run` in CI runs the commit stage, so the `test`
+      # job stays the one place CI runs it.
+      - id: pytest
+        name: pytest
+        entry: uv run pytest -q
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
 
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1

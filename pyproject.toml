@@ -15,7 +15,6 @@ package = false
 dev = [
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
-    "diff-cover==11.0.1",
     "pre-commit==4.7.0",
     "ty==0.0.97",
 ]

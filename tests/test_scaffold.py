@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import shutil
 import subprocess
 import tomllib
 from pathlib import Path
@@ -648,14 +650,37 @@ class TestRealTemplatesMatchThisRepo:
         ".pre-commit-config.yaml",
     )
 
-    def test_scaffold_reproduces_this_repos_own_gate_files_byte_for_byte(self, tmp_path) -> None:
+    # A Dependabot bump moves a pin in the live file only; templates/ and
+    # examples/minimal keep the pin they were written with. So the drift
+    # check reads every pin as one placeholder: an action's commit and its
+    # version comment, a dev dependency's exact version, a hook's rev.
+    PINS = (
+        (re.compile(r"@[0-9a-f]{40} # \S+"), "@<pin>"),
+        (re.compile(r'"([A-Za-z0-9_.-]+)==[^"]+"'), r'"\1==<pin>"'),
+        (re.compile(r"(?m)^(\s*rev: )\S+$"), r"\1<pin>"),
+    )
+
+    def _without_pins(self, text: str) -> str:
+        for pattern, placeholder in self.PINS:
+            text = pattern.sub(placeholder, text)
+        return text
+
+    def _drifted(self, stamped_root: Path, live_root: Path) -> list[str]:
+        return [
+            dest
+            for dest in self.BOOT_ONLY_DESTS + self.FINISH_REPLACED_DESTS
+            if self._without_pins((stamped_root / dest).read_text(encoding="utf-8"))
+            != self._without_pins((live_root / dest).read_text(encoding="utf-8"))
+        ]
+
+    def _stamp_this_repos_stage(self, root: Path) -> None:
         floor = _this_repos_coverage_floor()
         version = _this_repos_version()
         variables = ["NAME=ossemble", f"VERSION={version}"]
 
         boot_exit = scaffold.run(
             _make_args(
-                path=str(tmp_path),
+                path=str(root),
                 set_name="boot",
                 variables=[*variables, f"COVERAGE_FLOOR={floor}"],
             )
@@ -670,17 +695,52 @@ class TestRealTemplatesMatchThisRepo:
             # ignores the variable, since it has no {{COVERAGE_FLOOR}}.
             finish_exit = scaffold.run(
                 _make_args(
-                    path=str(tmp_path),
+                    path=str(root),
                     set_name="finish",
                     variables=[*variables, f"COVERAGE_FLOOR={floor}"],
                 )
             )
             assert finish_exit == 0
 
+    def _live_copy(self, root: Path) -> Path:
         for dest in self.BOOT_ONLY_DESTS + self.FINISH_REPLACED_DESTS:
-            stamped = (tmp_path / dest).read_bytes()
-            live = (REPO_ROOT / dest).read_bytes()
-            assert stamped == live, f"{dest} has drifted from its template"
+            (root / dest).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO_ROOT / dest, root / dest)
+        return root
+
+    def test_scaffold_reproduces_this_repos_own_gate_files_but_for_pins(self, tmp_path) -> None:
+        self._stamp_this_repos_stage(tmp_path)
+
+        assert self._drifted(tmp_path, REPO_ROOT) == []
+
+    def test_a_dependabot_bump_of_one_action_pin_in_github_only_is_not_drift(
+        self, tmp_path
+    ) -> None:
+        stamped = tmp_path / "stamped"
+        stamped.mkdir()
+        self._stamp_this_repos_stage(stamped)
+        live = self._live_copy(tmp_path / "live")
+        ci = live / ".github" / "workflows" / "ci.yml"
+        text = ci.read_text(encoding="utf-8")
+        bumped = re.sub(
+            r"actions/checkout@[0-9a-f]{40} # \S+",
+            "actions/checkout@" + "f" * 40 + " # v99.0.0",
+            text,
+        )
+        assert bumped != text
+        ci.write_text(bumped, encoding="utf-8")
+
+        assert self._drifted(stamped, live) == []
+
+    def test_a_change_beside_the_pins_is_still_drift(self, tmp_path) -> None:
+        stamped = tmp_path / "stamped"
+        stamped.mkdir()
+        self._stamp_this_repos_stage(stamped)
+        live = self._live_copy(tmp_path / "live")
+        ci = live / ".github" / "workflows" / "ci.yml"
+        ci.write_text(ci.read_text(encoding="utf-8") + "# hand edit\n", encoding="utf-8")
+
+        assert self._drifted(stamped, live) == [".github/workflows/ci.yml"]
 
     def test_scaffold_boot_is_idempotent_on_this_repos_own_variables(self, tmp_path) -> None:
         args = _make_args(path=str(tmp_path), set_name="boot", variables=["NAME=ossemble"])
@@ -705,6 +765,58 @@ class TestRealTemplatesMatchThisRepo:
         rendered = (tmp_path / "pyproject.toml").read_text(encoding="utf-8")
         assert "fail_under = 100" in rendered
         assert 'select = ["ALL"]' in rendered
+
+
+def _jobs(workflow_text: str) -> dict[str, str]:
+    """Split a workflow's jobs block into each job's own text, keyed by job id."""
+    jobs_block = workflow_text.split("\njobs:\n", 1)[1]
+    parts = re.split(r"(?m)^  ([A-Za-z0-9_-]+):\n", jobs_block)
+    return dict(zip(parts[1::2], parts[2::2], strict=True))
+
+
+CI_FILES = (".github/workflows/ci.yml", "templates/finish/.github/workflows/ci.yml")
+PRECOMMIT_FILES = (".pre-commit-config.yaml", "templates/finish/.pre-commit-config.yaml")
+PYPROJECT_FILES = ("pyproject.toml", "templates/finish/pyproject.toml")
+
+
+class TestFinishGateShape:
+    """The finish-stage gate this repo runs and stamps: fast, parallel, no second patch gate."""
+
+    @pytest.mark.parametrize("path", CI_FILES)
+    def test_pinact_and_the_gitleaks_history_scan_run_outside_the_hooks_job(self, path) -> None:
+        jobs = _jobs((REPO_ROOT / path).read_text(encoding="utf-8"))
+        hooks = [job for job, text in jobs.items() if "pre-commit run" in text]
+        scans = [job for job, text in jobs.items() if "gitleaks/gitleaks-action@" in text]
+        pins = [job for job, text in jobs.items() if "suzuki-shunsuke/pinact-action@" in text]
+
+        assert len(hooks) == 1
+        assert scans
+        assert pins
+        assert hooks[0] not in scans + pins
+
+    @pytest.mark.parametrize("path", CI_FILES + PYPROJECT_FILES)
+    def test_no_diff_cover_in_the_finish_gate(self, path) -> None:
+        assert "diff-cover" not in (REPO_ROOT / path).read_text(encoding="utf-8")
+
+    @pytest.mark.parametrize("path", PRECOMMIT_FILES)
+    def test_the_pre_commit_config_runs_pytest_on_pre_push(self, path) -> None:
+        text = (REPO_ROOT / path).read_text(encoding="utf-8")
+        hook = text.split("- id: pytest\n", 1)[1].split("\n\n", 1)[0]
+
+        assert "default_install_hook_types: [pre-commit, pre-push]" in text
+        assert "entry: uv run pytest" in hook
+        assert "stages: [pre-push]" in hook
+
+    def test_self_audit_installs_zizmor_at_the_pre_commit_pin(self) -> None:
+        precommit = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+        pin = re.search(r"zizmor-pre-commit\n    rev: v(\S+)", precommit)
+        assert pin is not None
+        steps = _jobs((REPO_ROOT / ".github/workflows/self-audit.yml").read_text(encoding="utf-8"))[
+            "audit"
+        ]
+
+        install = steps.index(f"pipx install zizmor=={pin.group(1)}")
+        assert install < steps.index("python3 scripts/ossemble audit")
 
 
 class TestNewOptionalSetsStampIdempotentlyAndPassCheck:

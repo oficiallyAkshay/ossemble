@@ -60,7 +60,7 @@
   },
   {
     "id": "CI-006",
-    "text": "Upload coverage and run diff-cover at 100 on one CI leg once the repo reaches the finish stage.",
+    "text": "Upload coverage to Codecov on one CI leg once the repo reaches the finish stage; coverage fail_under at 100 is the patch gate.",
     "basis": "prompt section 5 and 8",
     "category": "gates and CI",
     "kind": "default",
@@ -69,7 +69,7 @@
     "when": {
       "has_workflows": true
     },
-    "probe": "diff_cover_runs_on_one_ci_leg"
+    "probe": "coverage_uploads_on_one_ci_leg"
   },
   {
     "id": "CI-007",
