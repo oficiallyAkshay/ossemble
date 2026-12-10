@@ -1,6 +1,6 @@
 # Agent roster
 
-Every role below has a prompt file under `agents/`; a role is added to the roster by adding a file, not by editing code. Output shapes for scout, builder and auditor are `references/contract.md` section 7, the source of truth; nothing here or in a role's own prompt file restates them. Judge, verifier and recoverer are not in the contract, since the script never parses their output; their shapes live only in their own prompt files under `agents/`. How many builders run in a wave is set at `references/build-runbook.md` step 4, not here.
+Every role below has a prompt file under `agents/`; a role is added to the roster by adding a file, not by editing code. Output shapes for scout, builder and auditor are section 7 of Ossemble's own `<ossemble>/references/contract.md`, the source of truth, read from there and never copied into the target; nothing here or in a role's own prompt file restates them. Judge, verifier and recoverer are not in the contract, since the script never parses their output; their shapes live only in their own prompt files under `agents/`. How many builders run in a wave is set at `references/build-runbook.md` step 4, not here.
 
 | Role | Model | Tools | Input | Output |
 | --- | --- | --- | --- | --- |

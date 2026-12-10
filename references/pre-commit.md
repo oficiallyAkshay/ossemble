@@ -1,7 +1,10 @@
 # Pre-commit hooks
 
 `.pre-commit-config.yaml` runs `ruff-check --fix`, `ruff-format`,
-`gitleaks`, `actionlint` and `zizmor`, pinned by tag. Run it as:
+`gitleaks`, `actionlint` and `zizmor`, pinned by tag, and a local `ty`
+hook (`uv run ty check scripts tests`) that runs ty from the dev group
+on every file, because the upstream ty hook needs a uv preview command
+not every uv carries. Run it as:
 
 ```
 env -u GH_TOKEN -u GITHUB_TOKEN uv run pre-commit run --all-files
