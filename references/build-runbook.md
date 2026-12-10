@@ -1,6 +1,6 @@
 # Build runbook
 
-Builds a repo from a need. Read `references/contract.md` first: it names every path, subcommand and output shape this runbook uses. Rule ids are not cited here where the rules file does not exist yet; describe the rule in words and let a later pass wire the id.
+Builds a repo from a need. Read Ossemble's own `<ossemble>/references/contract.md` first: it names every subcommand, schema and output shape this runbook uses. Those stay in Ossemble; nothing copies them into the target.
 
 ```
 +------------------------------------------------------------+
@@ -44,7 +44,7 @@ Builds a repo from a need. Read `references/contract.md` first: it names every p
                                |
                                v
 +------------------------------------------------------------+
-| 3 MAP  [model draws, script checks overlap]                |
+| 3 MAP  [model draws and checks overlap]                    |
 |   who owns which files                                     |
 +------------------------------------------------------------+
                                |  4 BUILD: count = the map
@@ -173,7 +173,7 @@ Builds a repo from a need. Read `references/contract.md` first: it names every p
                                v
 +------------------------------------------------------------+
 | 14 STOP  [YOU]                                                |
-|   one owner checklist (Marketplace tick, agreements,          |
+|   one owner checklist (action listing tick, agreements,       |
 |   passkeys), learnings, no-list, keep only optins, leave       |
 +------------------------------------------------------------+
 ```
@@ -186,7 +186,7 @@ Every gate is wired at step 2 so it exists from day zero, then its threshold ris
 
 | Gate | Build stage, from step 2 | Finish stage, from step 6 |
 | --- | --- | --- |
-| Coverage floor | 70, raised to the achieved number after each wave (`python3 scripts/ossemble floor --coverage-xml coverage.xml`) (TST-001) | 100, line and branch (TST-002) |
+| Coverage floor | 70, raised to the achieved number after each wave (`python3 <ossemble>/scripts/ossemble floor --coverage-xml coverage.xml`) (TST-001) | 100, line and branch (TST-002) |
 | Changed-line coverage | off | 100 (CI-006) |
 | Lint | formatter and the default rule set | every rule set, each ignore justified in a comment (HRD-009) |
 | Secrets scan, action pins, workflow lint | on (HRD-007, HRD-005) | on |
@@ -195,13 +195,13 @@ Every gate is wired at step 2 so it exists from day zero, then its threshold ris
 
 Day zero keeps only what is ruinous to add late: the no-reply identity, the secrets scan (late means a history rewrite), hash pins and empty top-level permissions (free from the boot template), the ruleset with the required `ci` check and auto-merge, and the formatter (late means a repo-wide diff that conflicts with every open PR). (PRV-001, HRD-007, HRD-005, HRD-001, CI-001)
 
-The agent may lower a gate temporarily when that is the fastest honest path (for example, dropping the floor to land a builder PR that a later wave completes). It records the lowering in `.ossemble/state.json` under `lowered`: which gate, from what value, to what value, why. `resume` and the final check at step 11 both refuse to report the repo done until every entry in `lowered` is back at its finish value. (PRC-011)
+The agent may lower a gate temporarily when that is the fastest honest path (for example, dropping the floor to land a builder PR that a later wave completes). It records the lowering in `.ossemble/state.json` under `lowered`: which gate, from what value, to what value, why. `resume` names every entry in `lowered` in its next step, and the final check at step 11 refuses to report the repo done, until each gate is back at its finish value and its entry is removed. (PRC-011)
 
 ## 0 Resume, every sitting
 
 Who decides: script. A build spans sittings; nothing should redo checks unless something undid its work. (PRC-005)
 
-Run `python3 scripts/ossemble resume [path] --json`. It reads `.ossemble/state.json` for what cannot be derived (scope, shapes, opt-ins, prior art, owner gos, lowered gates, the findings ledger), runs `audit` itself for everything the repo already shows, and prints three things: the stage, any regression (a rule that passed at the commit and file hashes recorded in `state.checks` but fails now), and the next runbook step. (PRC-006) Expensive model checks are keyed to a commit and a hash of the files they read; skip them again if both still match. When the state file and the repo disagree about anything derivable, the repo wins. (PRC-005)
+Run `python3 <ossemble>/scripts/ossemble resume [path] --json`. It reads `.ossemble/state.json` for what cannot be derived (scope, shapes, opt-ins, prior art, owner gos, lowered gates, the findings ledger), runs `audit` itself for everything the repo already shows, and prints three things: the stage, any regression (a rule that passed at the commit and file hashes recorded in `state.checks` but fails now), and the next runbook step. (PRC-006) Expensive model checks are keyed to a commit and a hash of the files they read; skip them again if both still match. When the state file and the repo disagree about anything derivable, the repo wins. (PRC-005)
 
 The environment check inside `resume` includes the repo-local no-reply git identity: boot sets it once (step 2), and every later sitting must confirm it still holds before anything commits, because a cloud clone can carry a generic identity back in. (PRV-001)
 
@@ -211,7 +211,7 @@ Who decides: model, for the scope and shape; script, for the scout facts and the
 
 The model writes one sentence of value, names the one user and the one output, and writes the refusal list before any file exists. (SCP-001, SCP-002) It also proposes the distribution shape (see the table below) and asks whether the owner opts in to a counting token or to clonometer.
 
-While that draft sits, four things run together: three Haiku scouts (GitHub prior art, npm and PyPI registry facts, comparable skills and actions) and the name-coining pass. The model coins a batch of candidate names, then the script screens the whole batch in one call: `python3 scripts/ossemble name CANDIDATE_ONE CANDIDATE_TWO ... --json`. (SCP-006) Registries are checked first with no rate limit, then GitHub user, org, exact repo and Marketplace slug at 30 calls a minute. The owner only sees the names that came back free. A name the owner picks against the one-word rule (a hyphen, a leading digit) is screened with `--owner-pick`; the script prints why it refused a name and names that flag.
+While that draft sits, four things run together: three Haiku scouts (GitHub prior art, npm and PyPI registry facts, comparable skills and actions) and the name-coining pass. The model coins a batch of candidate names, then the script screens the whole batch in one call: `python3 <ossemble>/scripts/ossemble name CANDIDATE_ONE CANDIDATE_TWO ... --json`. (SCP-006) Registries are checked first, then a GitHub user or org and an exact-name GitHub repo. The owner only sees the names that came back free. A name the owner picks against the one-word rule (a hyphen, a leading digit) is screened with `--owner-pick`; the script prints why it refused a name and names that flag.
 
 ### Distribution-shape judgment
 
@@ -245,10 +245,10 @@ Everything from step 1 collapses into one ask: confirm the scope, pick a prior-a
 
 Who decides: orchestrator alone, no subagents.
 
-Create the repo, set the repo-local no-reply git identity (before any commit, including the orchestrator's own) (PRV-001), write `references/contract.md` (the rules schema, template manifest and agent output shapes, fixed before any builder starts), write `.ossemble/state.json` (committed, so it holds nothing private) with the scope, shape, opt-ins and prior-art outcome from the one question, and stamp the boot template set:
+Create the repo, set the repo-local no-reply git identity (before any commit, including the orchestrator's own) (PRV-001), write the target's `references/contract.md` (its layout, ownership map and shared interfaces, fixed before any builder starts; the rules schema, template manifest and agent output shapes are read from Ossemble's own contract and never copied), write `.ossemble/state.json` (committed, so it holds nothing private) with the scope, shape, opt-ins and prior-art outcome from the one question, and stamp the boot template set:
 
 ```
-python3 scripts/ossemble scaffold --set boot --var NAME=<name> --var OWNER=<owner>
+python3 <ossemble>/scripts/ossemble scaffold --set boot --var NAME=<name>
 ```
 
 Write the ruleset as committed JSON and diff it against the live one with `gh api repos/{owner}/{repo}/rulesets`. Attempt the write through the API once; if a permission classifier blocks it (see `references/hosts.md`), do it in the browser instead and verify the result by reading the ruleset back, never by trusting the click. Turn on auto-merge and delete-branch-on-merge with `gh repo edit {owner}/{repo} --enable-auto-merge --enable-rebase-merge --delete-branch-on-merge`; squash and merge commits stay off. (SET-001, SET-002)
@@ -259,9 +259,9 @@ The dispatcher test the orchestrator owns (`tests/test_main.py`, shared) asserts
 
 ## 3 Map
 
-Who decides: model draws it, script checks it.
+Who decides: model, which draws the map and checks it.
 
-The model draws a table of path to owner, the same shape as `references/contract.md` section 1: one owner per path, disjoint owners run in parallel, shared files stay with the orchestrator. There is no dedicated subcommand for the overlap check yet; until one exists, the orchestrator reads the drawn table by hand and confirms no path appears under two owners before dispatch. The number of owners is whatever the map says, never a fixed count.
+The model draws a table of path to owner, the same shape as `references/contract.md` section 1: one owner per path, disjoint owners run in parallel, shared files stay with the orchestrator. The orchestrator reads the drawn table and confirms no path appears under two owners before dispatch. The number of owners is whatever the map says, never a fixed count.
 
 ## 4 Build, one wave
 
@@ -286,7 +286,7 @@ Auto-merge is armed the moment the PR opens. (PRC-003) CI is the verification; t
 
 When GitHub GraphQL is unavailable for the session (`references/hosts.md` has the REST replacements), `gh pr create` and `gh pr merge --auto` fail: the orchestrator opens the PR and arms auto-merge by REST instead, and the builder pushes and writes the PR body to a file rather than opening the PR itself. A builder also cannot watch CI itself in that state; the orchestrator reads CI by REST and relays a failure to the builder by message. The builder amends the fix, rebases if the message asks for it, and force-pushes with `--force-with-lease`.
 
-After the wave: CI decides each PR, worktrees for merged branches are tidied (`git worktree remove`, delete the local branch), main is checked green, and the coverage floor is raised to the number actually achieved with `python3 scripts/ossemble floor --coverage-xml coverage.xml`. (PRC-001, TST-001) Parallel PRs that touch the same file rebase; the brief for the later one says so. A PR whose base merged under it gets `--base main` by message, not a relaunch. A dropped builder is relaunched with the recoverer role in `references/agents.md`, instructed to check the leftovers first: `git status --short` in the worktree, an existing branch, an existing PR; continue rather than duplicate. A container restart kills every background builder, but worktrees and pushed branches survive it, which is why this check comes before any relaunch.
+After the wave: CI decides each PR, worktrees for merged branches are tidied (`git worktree remove`, delete the local branch), main is checked green, and the coverage floor is raised to the number actually achieved with `python3 <ossemble>/scripts/ossemble floor --coverage-xml coverage.xml`. (PRC-001, TST-001) Parallel PRs that touch the same file rebase; the brief for the later one says so. A PR whose base merged under it gets `--base main` by message, not a relaunch. A dropped builder is relaunched with the recoverer role in `references/agents.md`, instructed to check the leftovers first: `git status --short` in the worktree, an existing branch, an existing PR; continue rather than duplicate. A container restart kills every background builder, but worktrees and pushed branches survive it, which is why this check comes before any relaunch.
 
 Wave width is whatever the ownership map says, capped by what the host will actually run at once; four builders ran in parallel on this build with no conflicts because no path had two owners. A builder that dies costs only its own worktree's work, not the wave; a container restart's blast radius and the recovery from it are described above. When the host caps concurrency below the number of owners, dispatch in waves by the map's rows rather than splitting an owner's paths, since splitting an owner reintroduces the conflicts the map exists to prevent.
 
@@ -307,9 +307,9 @@ Who decides: model picks which tools apply, script sets the thresholds.
 The model reads `references/tools.md`, picks the tools that apply to what this repo actually contains (languages, workflows, shell files, dependencies detected), and the script raises every gate to its finish value in parallel, dispatched by the same ownership map used at step 4:
 
 ```
-python3 scripts/ossemble scaffold --set finish --var NAME=<name> --var COVERAGE_FLOOR=<floor>
-python3 scripts/ossemble scaffold --set <picked-tool> --var NAME=<name> --check   # drift check first
-python3 scripts/ossemble scaffold --set <picked-tool> --var NAME=<name>
+python3 <ossemble>/scripts/ossemble scaffold --set finish --var NAME=<name> --var COVERAGE_FLOOR=<floor>
+python3 <ossemble>/scripts/ossemble scaffold --set <picked-tool> --var NAME=<name> --check   # drift check first
+python3 <ossemble>/scripts/ossemble scaffold --set <picked-tool> --var NAME=<name>
 ```
 
 `<floor>` is the `fail_under` value in `pyproject.toml` now, so scaffold knows the boot stamp that `floor` raised and does not report it as drift. A refused stamp writes no file: fix each missing var or drifted file it names, then run the command again.
@@ -325,7 +325,7 @@ Who decides: auditor role, read-only, on final code; see `references/agents.md` 
 Two audits, always: a repo audit (efficiency, bugs, potential bugs, hygiene, structure, self-consistency across the README, contributing guide, code and tests, security, graceful failure) and a CI audit (efficiency, parallelism, consolidation, hygiene, structure, graceful failure). (REV-001) Each returns at most fifteen findings, most severe first, each marked confirmed or plausible. (REV-002)
 
 ```
-python3 scripts/ossemble audit [path] --json
+python3 <ossemble>/scripts/ossemble audit [path] --json
 ```
 
 gives the machine-checkable half; the two audits add what only a model can judge.
@@ -340,7 +340,7 @@ Every confirmed finding gets its own PR, following the exact build-wave mechanic
 
 Who decides: readmerlin drafts and checks; the owner reads before merging.
 
-The readmerlin skill drafts the README against the rendered repo as a stranger would see it, `readmerlin check` gates it in CI (stamp it with `python3 scripts/ossemble scaffold --set readme-check`), and rounds converge over about three passes of numbered instructions before the owner merges on their word; this is the one place a verifier pass runs by default, because the owner said so for README rewrites. (PRC-004) CONTRIBUTING is written two-audience (short for people, dense for agents) at this step, and ponytail runs report-only a second time, now over docs. (STR-005)
+The readmerlin skill drafts the README against the rendered repo as a stranger would see it, `readmerlin check` gates it in CI (stamp it with `python3 <ossemble>/scripts/ossemble scaffold --set readme-check`), and rounds converge over about three passes of numbered instructions before the owner merges on their word; this is the one place a verifier pass runs by default, because the owner said so for README rewrites. (PRC-004) CONTRIBUTING is written two-audience (short for people, dense for agents) at this step, and ponytail runs report-only a second time, now over docs. (STR-005)
 
 The hero is drawn by figurehead, never by hand, from the committed spec beside it. Run both of these and fix every failure `check` reports before the owner sees the image:
 
@@ -359,7 +359,7 @@ For every optional part, the model states a verdict first in one line, do it or 
 | --- | --- | --- |
 | Packaging (PyPI, npm) | someone names who runs `pip install` or `npx` and why (DST-001) | the product is consumed as a script, action or skill through git |
 | Tagged release | anyone outside the repo pins it, or the owner asks (DST-002) | a single consumer pins commits instead |
-| Marketplace listing | a GitHub action meant for other people (DST-003) | internal, single-consumer or experimental |
+| GitHub action listing | a GitHub action meant for other people (DST-003) | internal, single-consumer or experimental |
 | OpenSSF Best Practices badge | public, meant for others, and Passing is honest today: tests, CI, licence, contribution guide (DST-004) | private, internal or experimental |
 | OpenSSF Scorecard | any public repo, one workflow, expect a plateau near 8 and a 90-day wait for Maintained (CI-008) | staying private |
 | CodeQL | public repo with code, free there (CI-009) | staying private, where it needs Advanced Security |
@@ -389,7 +389,7 @@ Flip visibility if the repo was private, then switch on whichever public-only op
 
 Who decides: script does the mechanical part, the owner's one go covers the whole batch, by shape.
 
-ossemble registers the repo itself rather than only handing over a list. Always: GitHub topics and a pull request to a live awesome list if a scout has verified one fits. By shape: a plugin marketplace file for a Claude Code plugin marketplace, GitHub Marketplace for an action, an MCP registry entry for an MCP server, Context7 for anything with docs; skills.sh needs nothing submitted. (DST-005) `references/hosts.md` has the exact mechanics and verification status for every channel above; do not list on one it still marks `not verified`. What only the owner can do (a Marketplace developer agreement, a passkey) goes onto the step 14 checklist, not into this step. (PRC-009)
+ossemble registers the repo itself rather than only handing over a list. Always: GitHub topics and a pull request to a live awesome list if a scout has verified one fits. By shape: a plugin marketplace file for a Claude Code plugin marketplace, the GitHub action listing for an action, an MCP registry entry for an MCP server, Context7 for anything with docs; skills.sh needs nothing submitted. (DST-005) `references/hosts.md` has the exact mechanics and verification status for every channel above; do not list on one it still marks `not verified`. What only the owner can do (the action listing's developer agreement, a passkey) goes onto the step 14 checklist, not into this step. (PRC-009)
 
 ## 14 Stop
 
