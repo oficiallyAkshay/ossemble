@@ -15,7 +15,6 @@ A few rows are always on whenever their trigger exists in the repo being built, 
 | vulture, with a name whitelist for fixtures | Python detected | free | conditional, Python pick | finish |
 | deptry, with a module-name map | Python detected with declared dependencies | free | conditional, Python pick | finish |
 | pip-audit, its own workflow, outside the gate (CI-005) | Python detected with a `pyproject.toml` | free | conditional, Python pick | finish; weekly and on PRs touching `pyproject.toml` |
-| diff-cover, one CI leg (CI-006) | tests exist | free | conditional | finish |
 | codecov, tokenless via OIDC, non-required (CI-006) | coverage data exists | free | conditional | finish; project and patch targets at 100, kept non-required because fork PRs cannot upload |
 | actions/dependency-review-action, on pull requests | public repo with any declared dependencies (dev groups count) | free, GITHUB_TOKEN only | recommendation | finish, on pull requests, complements the weekly pip-audit |
 | re-actors/alls-green, as the gate job | any repo with a required `ci` gate job (CI-004) | free | recommendation, equivalent to the hand-rolled gate | finish |

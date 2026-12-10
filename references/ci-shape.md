@@ -3,15 +3,17 @@
 `templates/finish/.github/workflows/ci.yml` is the shape this repo is
 adopting for itself and stamps into every repo it finishes; the current
 `.github/workflows/ci.yml` here already runs the finish-stage `test`
-job: the full matrix on every push and pull request, the Codecov
-upload, and `diff-cover` at `--fail-under=100`. These jobs, every time:
+job: the full matrix on every push and pull request and the Codecov
+upload. These jobs, every time:
 
-- **`checks`.** Runs the same hooks from `.pre-commit-config.yaml`
-  (ruff, ty, actionlint, zizmor) over the whole tree, then a gitleaks
-  secrets scan over full history (not just the working tree).
-- **`pinact`.** At the finish stage, its own job beside the others:
-  confirms every `uses:` is a full commit SHA whose version comment
-  names that same commit. At the build stage it is a step in `checks`.
+- **`checks`.** Runs the commit-stage hooks from
+  `.pre-commit-config.yaml` (ruff, ty, actionlint, zizmor) over the
+  whole tree.
+- **`scans`.** At the finish stage, its own job beside the others: a
+  gitleaks secrets scan over full history (not just the working tree),
+  and pinact, which confirms every `uses:` is a full commit SHA whose
+  version comment names that same commit. At the build stage both are
+  steps in `checks`.
 - **`test`.** Runs `pytest --cov` on a matrix of Python versions. At
   the finish stage the full matrix (3.11, 3.12, 3.14) runs on every
   push and pull request; at the build stage a pull request runs one
@@ -19,9 +21,9 @@ upload, and `diff-cover` at `--fail-under=100`. These jobs, every time:
   the checkout-triggered clone count down (see
   `references/hosts.md`). At finish, one leg (3.14) also uploads
   `coverage.xml` to Codecov over OIDC, tokenless and non-required
-  because a fork's pull request cannot carry the OIDC token, and runs
-  `diff-cover` against `origin/main` at `--fail-under=100` so changed
-  lines are covered even before the whole file is.
+  because a fork's pull request cannot carry the OIDC token. Coverage
+  `fail_under = 100` is the only patch gate: a changed line no test
+  covers fails it, so no separate changed-line tool runs.
 - **`ci`.** Depends on every job above, sets `if: always()`, and fails
   if any dependency's result was anything but `success`, including
   `skipped` or `cancelled`. This is deliberate: a matrix job or a
