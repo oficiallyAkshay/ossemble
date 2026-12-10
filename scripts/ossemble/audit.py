@@ -21,10 +21,10 @@ if TYPE_CHECKING:
 
 try:
     from . import _git
-    from .resume import _FINISH_COVERAGE_FLOOR, ALLOWED_STATE_KEYS, stage_from_config
+    from .resume import _FINISH_COVERAGE_FLOOR, ALLOWED_STATE_KEYS, _read_state, stage_from_config
 except ImportError:
     import _git
-    from resume import _FINISH_COVERAGE_FLOOR, ALLOWED_STATE_KEYS, stage_from_config
+    from resume import _FINISH_COVERAGE_FLOOR, ALLOWED_STATE_KEYS, _read_state, stage_from_config
 
 _CacheT = TypeVar("_CacheT")
 
@@ -85,11 +85,17 @@ def rules_path() -> Path:
 
 
 def _load_rules() -> list[dict]:
-    """Load and parse ossemble's own rules.json."""
+    """Load and parse ossemble's own rules.json, a malformed file as one `_RuleError`."""
     path = rules_path()
     if not path.is_file():
         raise FileNotFoundError(path)
-    return json.loads(path.read_text(encoding="utf-8"))
+    try:
+        rules = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise _RuleError(f"cannot read rules/rules.json: {exc}") from exc
+    if not isinstance(rules, list) or not all(isinstance(rule, dict) for rule in rules):
+        raise _RuleError("rules/rules.json must hold a list of JSON objects")
+    return rules
 
 
 _RULE_KIND_VALUES = ("default", "recommendation")
@@ -200,20 +206,15 @@ def run(args: argparse.Namespace) -> int:
 
     try:
         rules = _load_rules()
+        facts = _gather_facts(root, use_api=args.api)
+        gap_rows, recommendation_rows, unverified_ids = _score(root, facts, rules, use_api=args.api)
     except FileNotFoundError:
         print(
             "ossemble audit: no rules/rules.json found beside the ossemble script",
             file=sys.stderr,
         )
         return 1
-    except (OSError, json.JSONDecodeError) as exc:
-        print(f"ossemble audit: cannot read rules/rules.json: {exc}", file=sys.stderr)
-        return 1
-
-    facts = _gather_facts(root, use_api=args.api)
-    try:
-        gap_rows, recommendation_rows, unverified_ids = _score(root, facts, rules, use_api=args.api)
-    except _RuleError as exc:
+    except (_RuleError, ValueError) as exc:
         print(f"ossemble audit: {exc}", file=sys.stderr)
         return 1
 
@@ -284,31 +285,34 @@ def _gather_facts(root: Path, *, use_api: bool) -> dict:
         "pyproject": pyproject,
         "tracked_files": tracked_files,
     }
-    if use_api:
-        owner_repo = _remote_owner_repo(root)
-        if owner_repo:
-            # A read that fails or times out leaves its probes unverified,
-            # never scored against an empty value as a gap.
-            try:
-                repo_settings = cast("dict", _gh_api(f"repos/{owner_repo}"))
-                facts["repo_settings"] = repo_settings
-                facts["public"] = not bool(repo_settings.get("private", True))
-            except _GH_READ_ERRORS:
-                facts["unverified_probes"] = {*_SETTINGS_PROBES, *_RULESET_PROBES}
-                return facts
-            try:
-                rulesets = cast("list", _gh_api(f"repos/{owner_repo}/rulesets") or [])
-                for candidate in rulesets:
-                    if candidate.get("name") == "main":
-                        facts["ruleset"] = _gh_api(f"repos/{owner_repo}/rulesets/{candidate['id']}")
-                        break
-            except _GH_READ_ERRORS:
-                facts["unverified_probes"] = set(_RULESET_PROBES)
-            # Only a fallback: when it fails the probe reads the repo settings alone.
-            with contextlib.suppress(*_GH_READ_ERRORS):
-                facts["automated_security_fixes"] = cast(
-                    "dict", _gh_api(f"repos/{owner_repo}/automated-security-fixes")
-                )
+    if not use_api:
+        return facts
+    # No GitHub origin to read, or a read that fails or times out, leaves its
+    # probes unverified, never scored against an empty value as a gap.
+    owner_repo = _remote_owner_repo(root)
+    if owner_repo is None:
+        facts["unverified_probes"] = {*_SETTINGS_PROBES, *_RULESET_PROBES}
+        return facts
+    try:
+        repo_settings = cast("dict", _gh_api(f"repos/{owner_repo}"))
+        facts["repo_settings"] = repo_settings
+        facts["public"] = not bool(repo_settings.get("private", True))
+    except _GH_READ_ERRORS:
+        facts["unverified_probes"] = {*_SETTINGS_PROBES, *_RULESET_PROBES}
+        return facts
+    try:
+        rulesets = cast("list", _gh_api(f"repos/{owner_repo}/rulesets") or [])
+        for candidate in rulesets:
+            if candidate.get("name") == "main":
+                facts["ruleset"] = _gh_api(f"repos/{owner_repo}/rulesets/{candidate['id']}")
+                break
+    except _GH_READ_ERRORS:
+        facts["unverified_probes"] = set(_RULESET_PROBES)
+    # Only a fallback: when it fails the probe reads the repo settings alone.
+    with contextlib.suppress(*_GH_READ_ERRORS):
+        facts["automated_security_fixes"] = cast(
+            "dict", _gh_api(f"repos/{owner_repo}/automated-security-fixes")
+        )
     return facts
 
 
@@ -368,13 +372,6 @@ def _applies(when: dict, facts: dict) -> bool:
     return all(facts.get(key) == expected for key, expected in when.items())
 
 
-def _has_workflows(root: Path) -> bool:
-    workflows_dir = root / ".github" / "workflows"
-    if not workflows_dir.is_dir():
-        return False
-    return any(_workflow_files(root))
-
-
 def _workflow_files(root: Path) -> list[Path]:
     workflows_dir = root / ".github" / "workflows"
     if not workflows_dir.is_dir():
@@ -397,10 +394,6 @@ def _cached(facts: dict, key: str, compute: Callable[[], _CacheT]) -> _CacheT:
     return compute()
 
 
-def _stage(root: Path) -> str:
-    return stage_from_config(_load_toml(root / "pyproject.toml"))[0]
-
-
 def _load_toml(path: Path) -> dict | None:
     if path.is_symlink() or not path.is_file():
         return None
@@ -411,22 +404,16 @@ def _load_toml(path: Path) -> dict | None:
         return None
 
 
-def _load_json(path: Path) -> object | None:
-    if path.is_symlink() or not path.is_file():
-        return None
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-
-
 def _read_text(path: Path) -> str | None:
+    """A file's text, None when it is absent or unreadable; a ValueError when not UTF-8."""
     if path.is_symlink() or not path.is_file():
         return None
     try:
         return path.read_text(encoding="utf-8")
     except OSError:
         return None
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{path} is not UTF-8 text: {exc.reason}") from exc
 
 
 # `resume` runs the same git subcommands and shares this wrapper; kept here
@@ -476,6 +463,30 @@ def _run_value(step: str) -> str | None:
 _ON_LINE = re.compile(r"^on:[ \t]*(.*)$", re.MULTILINE)
 
 
+def _child_blocks(text: str, key: str) -> dict[str, str]:
+    """Split a top-level `key:` block into one chunk per key one level under it.
+
+    The child indentation is read from the block's first key line, so a
+    workflow indented by 2 spaces and one indented by 4 split the same way.
+    The block ends at the next top-level line that is not a comment.
+    """
+    key_match = re.search(rf"^{key}:[ \t]*$", text, re.MULTILINE)
+    if not key_match:
+        return {}
+    body = text[key_match.end() :]
+    block_end = re.search(r"^[^\s#]", body, re.MULTILINE)
+    body = body[: block_end.start()] if block_end else body
+    first = re.search(r"^([ \t]+)[\w-]+:", body, re.MULTILINE)
+    if not first:
+        return {}
+    names = list(re.finditer(rf"^{first.group(1)}([\w-]+):", body, re.MULTILINE))
+    blocks = {}
+    for index, match in enumerate(names):
+        end = names[index + 1].start() if index + 1 < len(names) else len(body)
+        blocks[match.group(1)] = body[match.start() : end]
+    return blocks
+
+
 def _on_triggers(text: str) -> set[str]:
     """The event names a workflow's `on:` section declares, block or inline."""
     line_match = _ON_LINE.search(text)
@@ -484,24 +495,12 @@ def _on_triggers(text: str) -> set[str]:
     inline = line_match.group(1).strip()
     if inline:
         return set(re.findall(r"[\w-]+", inline))
-    rest = text[line_match.end() :]
-    body_match = re.match(r"\n(.*?)(?=\n\S|\Z)", rest, re.DOTALL)
-    body = body_match.group(1) if body_match else ""
-    return set(re.findall(r"^  ([\w-]+):", body, re.MULTILINE))
+    return set(_child_blocks(text, "on"))
 
 
 def _jobs(text: str) -> dict[str, str]:
     """Split a workflow's raw text into one chunk per top-level job."""
-    jobs_match = re.search(r"^jobs:\s*$", text, re.MULTILINE)
-    if not jobs_match:
-        return {}
-    body = text[jobs_match.end() :]
-    names = list(re.finditer(r"^  ([\w-]+):\s*$", body, re.MULTILINE))
-    jobs = {}
-    for index, match in enumerate(names):
-        end = names[index + 1].start() if index + 1 < len(names) else len(body)
-        jobs[match.group(1)] = body[match.start() : end]
-    return jobs
+    return _child_blocks(text, "jobs")
 
 
 # --------------------------------------------------------------------- gh api
@@ -1102,9 +1101,8 @@ def _python_source_files(root: Path, facts: dict) -> list[Path]:
 
 def zero_tokens_beyond_builtin_github_token(root: Path, facts: dict) -> ProbeResult:
     """Confirm no workflow references a secret beyond the built-in GITHUB_TOKEN."""
-    state = _load_json(root / ".ossemble" / "state.json")
-    optins = state.get("optins") if isinstance(state, dict) else None
-    allowed = set(optins) if isinstance(optins, (list, dict)) else set()
+    state, _error = _read_state(root)
+    allowed = set(state.get("optins", ()))
     for path, text in _cached(facts, "workflow_items", lambda: _workflow_item_list(root)):
         for match in re.finditer(r"secrets\.([A-Za-z0-9_]+)", text):
             name = match.group(1)
@@ -1119,24 +1117,38 @@ def zero_tokens_beyond_builtin_github_token(root: Path, facts: dict) -> ProbeRes
 
 
 def commit_identity_is_noreply(root: Path, _facts: dict) -> ProbeResult:
-    """Commit under the repo's no-reply identity, never a personal name or email."""
-    result = _run_git(root, "log", "-1", "--format=%ae")
+    """Commit under the repo's no-reply identity, never a personal name or email.
+
+    Every commit is checked, or with `noreply_since` in the state file only
+    the commits after that fixed starting commit, so an older commit with a
+    personal email is found as well as the newest one.
+    """
+    state, _error = _read_state(root)
+    since = state.get("noreply_since")
+    revisions = [f"{since}..HEAD"] if since else []
+    result = _run_git(root, "log", "--format=%H %ae", *revisions)
     if result is None:
         return (".", "could not read git history")
-    email = result.stdout.strip()
-    if result.returncode != 0 or not email:
+    if result.returncode != 0:
+        if since:
+            return (".", f"cannot read the commits after noreply_since {since}")
         return (".", "no commit history found to check the author identity")
-    if "noreply" not in email:
-        return (".", f"the latest commit's author email is not a no-reply address: {email}")
+    for line in result.stdout.splitlines():
+        sha, _, email = line.partition(" ")
+        if "noreply" not in email:
+            return (
+                ".",
+                f"commit {sha[:12]} has an author email that is not a no-reply address: {email}",
+            )
     return None
 
 
 def state_file_holds_only_allowed_keys(root: Path, _facts: dict) -> ProbeResult:
     """Confirm the state file holds only keys the repo cannot derive on its own."""
-    state = _load_json(root / ".ossemble" / "state.json")
-    if state is None:
-        return None
-    extra = sorted(set(cast("dict", state)) - ALLOWED_STATE_KEYS)
+    state, error = _read_state(root)
+    if error:
+        return (".ossemble/state.json", error)
+    extra = sorted(set(state) - ALLOWED_STATE_KEYS)
     if extra:
         return (".ossemble/state.json", f"holds keys the repo could derive on its own: {extra}")
     return None
@@ -1144,10 +1156,8 @@ def state_file_holds_only_allowed_keys(root: Path, _facts: dict) -> ProbeResult:
 
 def no_gate_lowering_left_open_at_finish_stage(root: Path, _facts: dict) -> ProbeResult:
     """Confirm no gate is still recorded as lowered once the repo reaches finish."""
-    state = _load_json(root / ".ossemble" / "state.json")
-    if not state:
-        return None
-    lowered = cast("dict", state).get("lowered")
+    state, _error = _read_state(root)
+    lowered = state.get("lowered")
     if lowered:
         return (".ossemble/state.json", f"a gate is still recorded as lowered: {lowered}")
     return None
@@ -1217,9 +1227,7 @@ def pragma_no_cover_only_on_main_guard_with_reason(root: Path, facts: dict) -> P
 
 def auto_merge_and_delete_branch_enabled(_root: Path, facts: dict) -> ProbeResult:
     """Turn on auto-merge and delete-branch-on-merge."""
-    settings = facts.get("repo_settings")
-    if settings is None:
-        return ("gh api repos", "could not read repo settings")
+    settings = facts["repo_settings"]
     if not settings.get("allow_auto_merge"):
         return ("gh api repos", "allow_auto_merge is off")
     if not settings.get("delete_branch_on_merge"):
@@ -1229,9 +1237,7 @@ def auto_merge_and_delete_branch_enabled(_root: Path, facts: dict) -> ProbeResul
 
 def merge_strategy_is_rebase_only(_root: Path, facts: dict) -> ProbeResult:
     """Allow rebase merges only; turn off squash merges and merge commits."""
-    settings = facts.get("repo_settings")
-    if settings is None:
-        return ("gh api repos", "could not read repo settings")
+    settings = facts["repo_settings"]
     if not settings.get("allow_rebase_merge"):
         return ("gh api repos", "allow_rebase_merge is off")
     if settings.get("allow_squash_merge"):
@@ -1243,9 +1249,7 @@ def merge_strategy_is_rebase_only(_root: Path, facts: dict) -> ProbeResult:
 
 def wiki_and_projects_disabled(_root: Path, facts: dict) -> ProbeResult:
     """Turn off the wiki and the projects tab."""
-    settings = facts.get("repo_settings")
-    if settings is None:
-        return ("gh api repos", "could not read repo settings")
+    settings = facts["repo_settings"]
     if settings.get("has_wiki"):
         return ("gh api repos", "the wiki is on")
     if settings.get("has_projects"):
@@ -1260,9 +1264,7 @@ def dependabot_alerts_and_security_updates_enabled(_root: Path, facts: dict) -> 
     the repo settings, so we fall back to the automated-security-fixes
     endpoint when the status is missing.
     """
-    settings = facts.get("repo_settings")
-    if settings is None:
-        return ("gh api repos", "could not read repo settings")
+    settings = facts["repo_settings"]
     analysis = settings.get("security_and_analysis") or {}
     status = analysis.get("dependabot_security_updates", {}).get("status")
     if status is None:
@@ -1277,9 +1279,7 @@ def dependabot_alerts_and_security_updates_enabled(_root: Path, facts: dict) -> 
 
 def topics_are_set(_root: Path, facts: dict) -> ProbeResult:
     """Set repo topics once the repo is public."""
-    settings = facts.get("repo_settings")
-    if settings is None:
-        return ("gh api repos", "could not read repo settings")
+    settings = facts["repo_settings"]
     if not settings.get("topics"):
         return ("gh api repos", "no topics are set")
     return None
@@ -1287,9 +1287,7 @@ def topics_are_set(_root: Path, facts: dict) -> ProbeResult:
 
 def secret_scanning_and_push_protection_enabled(_root: Path, facts: dict) -> ProbeResult:
     """Turn on secret scanning and push protection once the repo is public."""
-    settings = facts.get("repo_settings")
-    if settings is None:
-        return ("gh api repos", "could not read repo settings")
+    settings = facts["repo_settings"]
     analysis = settings.get("security_and_analysis") or {}
     if analysis.get("secret_scanning", {}).get("status") != "enabled":
         return ("gh api repos", "secret_scanning is not enabled")
@@ -1300,9 +1298,7 @@ def secret_scanning_and_push_protection_enabled(_root: Path, facts: dict) -> Pro
 
 def copilot_autofix_for_codeql_enabled(_root: Path, facts: dict) -> ProbeResult:
     """Turn on Copilot Autofix for CodeQL once the repo is public and CodeQL runs."""
-    settings = facts.get("repo_settings")
-    if settings is None:
-        return ("gh api repos", "could not read repo settings")
+    settings = facts["repo_settings"]
     analysis = settings.get("security_and_analysis") or {}
     status = analysis.get("copilot_autofix", {}).get("status")
     if status != "enabled":
