@@ -187,7 +187,7 @@ Every gate is wired at step 2 so it exists from day zero, then its threshold ris
 | Gate | Build stage, from step 2 | Finish stage, from step 6 |
 | --- | --- | --- |
 | Coverage floor | 70, raised to the achieved number after each wave (`python3 <ossemble>/scripts/ossemble floor --coverage-xml coverage.xml`) (TST-001) | 100, line and branch (TST-002) |
-| Changed-line coverage | off | 100 (CI-006) |
+| Coverage upload | off | Codecov on one leg (CI-006) |
 | Lint | formatter and the default rule set | every rule set, each ignore justified in a comment (HRD-009) |
 | Secrets scan, action pins, workflow lint | on (HRD-007, HRD-005) | on |
 | Selected tools from `references/tools.md` | off | on |
@@ -314,7 +314,7 @@ python3 <ossemble>/scripts/ossemble scaffold --set <picked-tool> --var NAME=<nam
 
 `<floor>` is the `fail_under` value in `pyproject.toml` now, so scaffold knows the boot stamp that `floor` raised and does not report it as drift. A refused stamp writes no file: fix each missing var or drifted file it names, then run the command again.
 
-Once this lands, the finish-stage gates are on: coverage and changed-line coverage at 100, the full lint rule set with every ignore justified in a comment, and every picked tool enforced. (TST-002, CI-006, HRD-009)
+Once this lands, the finish-stage gates are on: coverage at 100 (the only patch gate) with the Codecov upload, the full lint rule set with every ignore justified in a comment, and every picked tool enforced. (TST-002, CI-006, HRD-009)
 
 When the full formatter first runs repo-wide at this step, record that commit in `.git-blame-ignore-revs` (`references/tools.md` has why). `ty` is a conditional Python pick placed here, alongside the other finish-stage tools; `references/tools.md` has its measured basis.
 

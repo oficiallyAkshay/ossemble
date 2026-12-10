@@ -15,20 +15,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # One runner for the hooks over the tree and the secrets scan over the
-  # whole history.
+  # The hooks over the tree. The history scan and the pin check run in
+  # their own job beside this one, so neither waits for the hooks.
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
-      # gitleaks reads pull request metadata to report what it finds.
-      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # gitleaks scans the whole history, not the working tree.
-          fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
@@ -44,31 +40,37 @@ jobs:
       - run: uv sync
 
       # The same hooks contributors run locally, so CI and the pre-commit
-      # config cannot drift: ruff, actionlint and zizmor. gitleaks's own
-      # pre-commit hook only sees staged files; the secrets scan step below
-      # covers the full history a hook cannot see.
+      # config cannot drift: ruff, ty, actionlint and zizmor, the commit
+      # stage only (the pre-push pytest hook is the `test` job's work).
       - name: pre-commit hooks
         run: uv run pre-commit run --all-files --show-diff-on-failure
+
+  # Two checks that need no uv and no hook cache, in one job beside the
+  # others: the secrets scan over the whole history (gitleaks's own
+  # pre-commit hook only sees staged files), and the pin check (pinact has
+  # no pre-commit hook of its own to pin to).
+  scans:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # gitleaks reads pull request metadata to report what it finds.
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # gitleaks scans the whole history, not the working tree.
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: secrets scan
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # pinact has no pre-commit hook of its own to pin to, so it runs in its
-  # own job, beside the others rather than after them: every `uses:` must be
-  # a full commit SHA, and that SHA must actually be the commit the trailing
-  # version comment names. fix: "false" only checks; it never rewrites a
-  # workflow file.
-  pinact:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      # Every `uses:` must be a full commit SHA, and that SHA must actually
+      # be the commit the trailing version comment names. fix: "false" only
+      # checks; it never rewrites a workflow file.
       - name: verify actions are pinned
         uses: suzuki-shunsuke/pinact-action@b1a1f46bb10f2908950d95f626ca8cc109e2cf7d # v3.1.0
         with:
@@ -93,8 +95,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Full history for diff-cover's merge base.
-          fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
@@ -116,17 +116,10 @@ jobs:
           files: coverage.xml
           fail_ci_if_error: false
 
-      # One run is enough: diff-cover's result does not vary by interpreter.
-      # origin/main is already local, fetched in full by the checkout step
-      # above, so no second fetch is needed here.
-      - name: diff coverage
-        if: matrix.python-version == '3.14' && github.event_name == 'pull_request'
-        run: uv run diff-cover coverage.xml --compare-branch=origin/main --fail-under=100
-
   # The one context the branch ruleset requires. It exists on every run and
   # is the only job name the ruleset needs to know.
   ci:
-    needs: [checks, pinact, test]
+    needs: [checks, scans, test]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
