@@ -342,12 +342,7 @@ Who decides: readmerlin drafts and checks; the owner reads before merging.
 
 The readmerlin skill drafts the README against the rendered repo as a stranger would see it, `readmerlin check` gates it in CI (stamp it with `python3 <ossemble>/scripts/ossemble scaffold --set readme-check`), and rounds converge over about three passes of numbered instructions before the owner merges on their word; this is the one place a verifier pass runs by default, because the owner said so for README rewrites. (PRC-004) CONTRIBUTING is written two-audience (short for people, dense for agents) at this step, and ponytail runs report-only a second time, now over docs. (STR-005)
 
-The hero is drawn by figurehead, never by hand, from the committed spec beside it. Run both of these and fix every failure `check` reports before the owner sees the image:
-
-```
-node <figurehead>/scripts/figurehead.mjs render assets/readme/hero.hero.json --out assets/readme/hero.svg
-node <figurehead>/scripts/figurehead.mjs check assets/readme/hero.hero.json assets/readme/hero.svg --repo .
-```
+The README hero is a screenshot of the repo's site, written by readmerlin. A repo with no site has no hero yet, and the README opens with its title and tagline alone. An existing hero with its `.hero.json` spec beside it stays as it is. (DOC-010)
 
 ## 10 Recommend
 
@@ -365,7 +360,7 @@ For every optional part, the model states a verdict first in one line, do it or 
 | CodeQL | public repo with code, free there (CI-009) | staying private, where it needs Advanced Security |
 | CodeRabbit | public repo with a PR flow, advisory only, needs the owner's passkey (REV-004) | staying private, where it is paid |
 | Dependabot auto-merge | coverage enforced at 100, a required CI check, and hash-pinned actions all hold (CI-010) | any of the three is missing; the owner merges Dependabot PRs by hand instead |
-| Hero and social preview | the repo is meant to be found (DOC-007) | private or single-consumer; skip motion unless the owner asks for it |
+| Hero and social preview | the repo is meant to be found and has a site to screenshot (DOC-007) | private, single-consumer, or no site yet |
 | Dependency review (`actions/dependency-review-action`) | public, with any declared dependencies, dev groups count (CI-011) | private, or dependency-free |
 | AGENTS.md | agents will work on the repo (DOC-008) | a single-file skill |
 

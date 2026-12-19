@@ -3458,3 +3458,64 @@ def test_run_fails_one_line_on_stderr_for_rules_json_of_the_wrong_shape(
     assert capsys.readouterr().err == (
         "ossemble audit: rules/rules.json must hold a list of JSON objects\n"
     )
+
+
+# --- readme_hero_is_a_site_screenshot_or_an_existing_spec_hero (DOC-010) -----------------
+
+HERO_RULE = "DOC-010"
+
+
+def _hero_readme(root: Path, image: str | None) -> None:
+    picture = f'<p align="center"><img alt="hero" src="{image}"></p>\n\n' if image else ""
+    shield = "https://img.shields.io/badge/license-MIT-blue"
+    badge = f'<a href="LICENSE"><img alt="MIT" src="{shield}"></a>\n\n'
+    write(root, "README.md", f"# widget\n\n**Does one thing.**\n\n{picture}{badge}## Features\n")
+
+
+def _hero_gap_ids(root: Path) -> list[str]:
+    return [row["id"] for row in audit.gaps(root) if row["id"] == HERO_RULE]
+
+
+def test_the_hero_rule_passes_a_repo_with_no_hero(tmp_path) -> None:
+    _hero_readme(tmp_path, None)
+    assert _hero_gap_ids(tmp_path) == []
+
+
+def test_the_hero_rule_passes_a_repo_with_no_readme(tmp_path) -> None:
+    assert _hero_gap_ids(tmp_path) == []
+
+
+def test_the_hero_rule_passes_a_readmerlin_site_screenshot_hero(tmp_path) -> None:
+    write(tmp_path, "assets/readme/hero.png", "png bytes")
+    _hero_readme(tmp_path, "assets/readme/hero.png")
+    assert _hero_gap_ids(tmp_path) == []
+
+
+def test_the_hero_rule_passes_an_existing_spec_hero(tmp_path) -> None:
+    write(tmp_path, "assets/readme/hero.svg", "<svg/>")
+    write(tmp_path, "assets/readme/hero.hero.json", "{}")
+    _hero_readme(tmp_path, "assets/readme/hero.svg")
+    assert _hero_gap_ids(tmp_path) == []
+
+
+def test_the_hero_rule_fails_an_svg_hero_with_no_spec_beside_it(tmp_path) -> None:
+    write(tmp_path, "assets/readme/hero.svg", "<svg/>")
+    _hero_readme(tmp_path, "assets/readme/hero.svg")
+    assert _hero_gap_ids(tmp_path) == [HERO_RULE]
+
+
+@pytest.mark.parametrize("source", ["assets/readme/missing.png", "../outside.png"])
+def test_the_hero_rule_fails_a_hero_that_is_not_a_file_in_the_repo(tmp_path, source) -> None:
+    write(tmp_path.parent, "outside.png", "png bytes")
+    _hero_readme(tmp_path, source)
+    assert _hero_gap_ids(tmp_path) == [HERO_RULE]
+
+
+def test_the_hero_rule_reads_a_markdown_image_and_ignores_a_remote_one(tmp_path) -> None:
+    write(tmp_path, "shot.webp", "webp bytes")
+    write(
+        tmp_path,
+        "README.md",
+        "# widget\n\n![site](shot.webp?raw=1)\n\n![remote](//example.com/x.svg)\n\n## Features\n",
+    )
+    assert _hero_gap_ids(tmp_path) == []
