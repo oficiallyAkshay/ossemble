@@ -1,4 +1,4 @@
-"""Tests for the readme-check and clonometer template sets and the figurehead runbook step."""
+"""Tests for the readme-check and clonometer template sets and the scaffold's hero step."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ import pytest
 from scripts.ossemble import scaffold
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+# Split so a search for the frozen renderer's name finds no instruction here.
+OLD_HERO_RENDERER = "figure" + "head"
 WORKFLOWS = ".github/workflows"
 SET_FILES = {
     "readme-check": f"{WORKFLOWS}/readme-check.yml",
@@ -55,12 +57,23 @@ def test_the_clonometer_template_names_the_secret_an_owner_must_add() -> None:
     assert "workflow_dispatch:" in template
 
 
-def test_the_runbook_runs_figurehead_to_render_and_check_the_hero() -> None:
-    runbook = (REPO_ROOT / "references" / "build-runbook.md").read_text(encoding="utf-8")
-    spec = "assets/readme/hero.hero.json"
-    svg = "assets/readme/hero.svg"
+@pytest.mark.parametrize("set_name", ["boot", "finish"])
+def test_a_scaffold_from_a_scope_holds_no_old_hero_renderer_file_or_step(
+    set_name, tmp_path
+) -> None:
+    exit_code = scaffold.run(
+        _make_args(path=str(tmp_path), set_name=set_name, variables=["NAME=widget"])
+    )
 
-    assert f"figurehead.mjs render {spec} --out {svg}" in runbook
-    assert f"figurehead.mjs check {spec} {svg} --repo ." in runbook
-    assert (REPO_ROOT / spec).is_file()
-    assert (REPO_ROOT / svg).is_file()
+    assert exit_code == 0
+    written = [p for p in tmp_path.rglob("*") if p.is_file()]
+    assert written
+    assert not [p for p in written if p.name.endswith(".hero.json")]
+    assert not [p for p in written if OLD_HERO_RENDERER in p.read_text(encoding="utf-8").lower()]
+
+
+def test_the_runbook_names_no_old_hero_renderer_step() -> None:
+    runbook = (REPO_ROOT / "references" / "build-runbook.md").read_text(encoding="utf-8")
+
+    assert OLD_HERO_RENDERER not in runbook.lower()
+    assert "screenshot of the repo's site, written by readmerlin" in runbook

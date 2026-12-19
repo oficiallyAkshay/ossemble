@@ -1001,6 +1001,44 @@ def readme_headings_are_only_the_fixed_set(root: Path, _facts: dict) -> ProbeRes
     return None
 
 
+_SCREENSHOT_HERO_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
+_HERO_IMAGE_SOURCE = re.compile(r"""<img\b[^>]*\bsrc=["']([^"']+)["']|!\[[^\]]*\]\(([^)\s]+)""")
+
+
+def readme_hero_is_a_site_screenshot_or_an_existing_spec_hero(
+    root: Path, _facts: dict
+) -> ProbeResult:
+    """Confirm a README hero, when present, is a site screenshot or an existing spec hero.
+
+    A readmerlin hero is a screenshot of the repo's site: a local PNG, JPEG
+    or WebP. An existing spec hero is an SVG with its `.hero.json`
+    spec beside it. A README with no local image before its first section
+    heading has no hero yet and passes; remote images there are badges.
+    """
+    text = _read_text(root / "README.md")
+    if text is None:
+        return None
+    heading = re.search(r"^##\s", text, re.MULTILINE)
+    hero = text[: heading.start()] if heading else text
+    resolved_root = root.resolve()
+    for match in _HERO_IMAGE_SOURCE.finditer(hero):
+        source = (match.group(1) or match.group(2)).split("#")[0].split("?")[0]
+        if re.match(r"^(?:[a-z]+:)?//", source, re.IGNORECASE):
+            continue
+        path = (root / source).resolve()
+        if not path.is_relative_to(resolved_root) or not path.is_file():
+            return ("README.md", f"hero image {source!r} is not a file in the repo")
+        if path.suffix.lower() in _SCREENSHOT_HERO_SUFFIXES:
+            continue
+        if path.suffix.lower() == ".svg" and path.with_name(f"{path.stem}.hero.json").is_file():
+            continue
+        return (
+            "README.md",
+            f"hero image {source!r} is neither a site screenshot nor an SVG with a spec beside it",
+        )
+    return None
+
+
 def readme_security_section_is_never_only(root: Path, _facts: dict) -> ProbeResult:
     """Write the README's Security and limits section as a never-only checklist."""
     text = _read_text(root / "README.md")
@@ -1404,6 +1442,7 @@ PROBES = {
         readme_has_no_ci_badge_code_or_workflow_link_before_content,
         readme_headings_are_only_the_fixed_set,
         readme_security_section_is_never_only,
+        readme_hero_is_a_site_screenshot_or_an_existing_spec_hero,
         readme_check_exec_flag_is_true,
         pinact_verify_runs_on_pull_request,
         zizmor_runs_in_precommit_or_ci,

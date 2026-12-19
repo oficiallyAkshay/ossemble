@@ -185,7 +185,7 @@
   },
   {
     "id": "DOC-007",
-    "text": "Recommend a still hero image and a social preview for a repo meant to be found; skip the animation unless the owner asks for motion.",
+    "text": "Recommend a hero and a social preview for a repo meant to be found: the hero is a screenshot of the repo's site, written by readmerlin; a repo with no site has no hero yet.",
     "basis": "prompt section 2, hero animation, social preview, README polish",
     "category": "readme and brand",
     "kind": "recommendation",
@@ -210,6 +210,16 @@
     "stage": "finish",
     "check": "audit",
     "probe": "readme_check_exec_flag_is_true"
+  },
+  {
+    "id": "DOC-010",
+    "text": "A README hero, when present, is the readmerlin screenshot of the repo's site or an existing hero with its `.hero.json` spec beside it; a repo with no hero passes.",
+    "basis": "the old hero renderer was frozen on 2026-12-19: nothing new uses it, and readmerlin writes the hero from the site",
+    "category": "readme and brand",
+    "kind": "default",
+    "stage": "build",
+    "check": "audit",
+    "probe": "readme_hero_is_a_site_screenshot_or_an_existing_spec_hero"
   },
   {
     "id": "DST-001",
