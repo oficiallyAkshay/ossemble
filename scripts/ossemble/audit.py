@@ -1169,10 +1169,12 @@ def readme_security_section_is_never_only(root: Path, _facts: dict) -> ProbeResu
             "the Security and limits section has a checked (✅) item; it must be never-only",
         )
     # A list after a "never:" lead-in says never once, so its items need no ❌ each.
-    if "❌" not in body and not re.search(r"\bnever:", body, re.IGNORECASE):
+    lead_in = re.search(r"\bnever:", body, re.IGNORECASE)
+    listed = lead_in and re.search(r"^\s*(?:[-*+]|\d+\.)\s+\S", body[lead_in.end() :], re.MULTILINE)
+    if "❌" not in body and not listed:
         return (
             "README.md",
-            'the Security and limits section has no never (❌) items and no "never:" lead-in',
+            'the Security and limits section has no ❌ items and no list after "never:"',
         )
     return None
 
