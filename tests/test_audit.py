@@ -2772,6 +2772,12 @@ def test_commit_identity_is_noreply_fails_for_a_real_domain_that_reads_noreply(t
     assert audit.commit_identity_is_noreply(tmp_path, facts()) is not None
 
 
+def test_audit_reports_a_gap_for_a_company_domain_noreply_author(tmp_path) -> None:
+    init_git_repo(tmp_path, author_email="noreply@mycompany.com")
+
+    assert "PRV-001" in [row["id"] for row in audit.gaps(tmp_path)]
+
+
 def test_commit_identity_is_noreply_fails_when_git_cannot_run(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(audit, "_run_git", lambda root, *args: None)
     assert audit.commit_identity_is_noreply(tmp_path, facts()) is not None
@@ -3774,6 +3780,36 @@ def test_run_reports_a_state_error_and_writes_no_file_for_an_option_shaped_norep
         "ossemble audit: .ossemble/state.json has the wrong shape for: noreply_since\n"
     )
     assert list(tmp_path.glob("planted*")) == []
+
+
+@pytest.mark.parametrize("since", ["-abc1234", "HEAD~3", "main", "abc12", "g" * 40, "a" * 41])
+def test_commit_identity_is_noreply_runs_no_git_log_with_a_noreply_since_that_is_not_a_sha(
+    tmp_path, monkeypatch, since
+) -> None:
+    init_git_repo(tmp_path)
+    calls = []
+    monkeypatch.setattr(audit, "_run_git", lambda root, *args: calls.append(args))
+    write(tmp_path, ".ossemble/state.json", json.dumps({"noreply_since": since}))
+
+    audit.commit_identity_is_noreply(tmp_path, facts())
+
+    assert all(f"{since}..HEAD" not in args for args in calls)
+    assert audit._target_error(tmp_path, str(tmp_path)) == (
+        ".ossemble/state.json has the wrong shape for: noreply_since"
+    )
+
+
+def test_commit_identity_is_noreply_accepts_an_upper_case_sha_as_noreply_since(
+    tmp_path, monkeypatch
+) -> None:
+    init_git_repo(tmp_path)
+    calls = []
+    monkeypatch.setattr(audit, "_run_git", lambda root, *args: calls.append(args))
+    write(tmp_path, ".ossemble/state.json", json.dumps({"noreply_since": "ABC1234"}))
+
+    audit.commit_identity_is_noreply(tmp_path, facts())
+
+    assert calls == [("log", "--format=%H %ae", "--end-of-options", "ABC1234..HEAD")]
 
 
 def test_commit_identity_is_noreply_never_lets_git_read_noreply_since_as_an_option(
