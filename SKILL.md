@@ -2,7 +2,7 @@
 name: ossemble
 description: Assembles a finished, trustworthy open-source repo from a need or an existing repo. Use when starting a new open-source skill, agent, action or library and want tests, gates, an honest README and clean history from the start, or when hardening, auditing or resuming work on a repo ossemble already started.
 license: MIT
-compatibility: Requires git, gh and uv on PATH, and Python 3.11 or newer. No runtime dependencies.
+compatibility: Requires git, gh and uv on PATH, Python 3.11 or newer, and the ponytail and readmerlin skills installed (the runbooks use them at the lean and docs steps). No runtime dependencies.
 metadata:
   emoji: 🧩
   tagline: Assembles a finished open-source repo.
