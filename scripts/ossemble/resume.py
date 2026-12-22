@@ -71,7 +71,7 @@ _STATE_SHAPES = {
     ),
     # A commit id only, so git can never read it as an option such as --output.
     "noreply_since": lambda value: (
-        isinstance(value, str) and re.fullmatch(r"[0-9a-f]{7,40}", value) is not None
+        isinstance(value, str) and re.fullmatch(r"[0-9a-fA-F]{7,40}", value) is not None
     ),
 }
 _FINISH_COVERAGE_FLOOR = 100
