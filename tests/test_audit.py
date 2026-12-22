@@ -3555,13 +3555,27 @@ def test_the_hero_rule_passes_an_existing_spec_hero(tmp_path) -> None:
     assert _hero_gap_ids(tmp_path) == []
 
 
-def test_the_hero_rule_fails_an_svg_hero_with_no_spec_beside_it(tmp_path) -> None:
-    write(tmp_path, "assets/readme/hero.svg", "<svg/>")
-    _hero_readme(tmp_path, "assets/readme/hero.svg")
-    assert _hero_gap_ids(tmp_path) == [HERO_RULE]
+def test_the_hero_rule_passes_a_logo_svg_as_no_hero(tmp_path) -> None:
+    write(tmp_path, "docs/_static/logo.svg", "<svg/>")
+    _hero_readme(tmp_path, "docs/_static/logo.svg")
+    assert _hero_gap_ids(tmp_path) == []
 
 
-@pytest.mark.parametrize("source", ["assets/readme/missing.png", "../outside.png"])
+def test_the_hero_rule_resolves_a_leading_slash_from_the_repo_root(tmp_path) -> None:
+    write(tmp_path, "assets/shot.png", "png bytes")
+    _hero_readme(tmp_path, "/assets/shot.png")
+    assert _hero_gap_ids(tmp_path) == []
+
+
+def test_the_hero_rule_unquotes_a_percent_encoded_path(tmp_path) -> None:
+    write(tmp_path, "assets/site shot.png", "png bytes")
+    _hero_readme(tmp_path, "assets/site%20shot.png")
+    assert _hero_gap_ids(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    "source", ["assets/readme/missing.png", "../outside.png", "/missing.png", "/../outside.png"]
+)
 def test_the_hero_rule_fails_a_hero_that_is_not_a_file_in_the_repo(tmp_path, source) -> None:
     write(tmp_path.parent, "outside.png", "png bytes")
     _hero_readme(tmp_path, source)
