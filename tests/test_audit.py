@@ -301,7 +301,7 @@ def test_run_prints_a_gap_row_and_returns_one_when_a_default_rule_fails(
     captured = capsys.readouterr()
     assert exit_code == 1
     assert captured.out.splitlines() == [
-        "Gaps (default rules, build stage)",
+        "Gaps from build-stage rules",
         "  ID       FILE            MESSAGE",
         "  STR-001  pyproject.toml  [project] dependencies is not empty: ['requests']",
         "1 gap from 1 rule checked at the build stage",
@@ -352,9 +352,28 @@ def test_run_prints_a_failing_recommendation_under_its_own_heading_without_chang
     captured = capsys.readouterr()
     assert exit_code == 0
     lines = captured.out.strip().splitlines()
-    assert lines[0] == "Recommendations (recommendation rules, build stage)"
+    assert lines[0] == "Recommendations from build-stage rules"
     assert lines[2].startswith("  DST-777  pyproject.toml  ")
     assert lines[-1] == "no gaps: 1 rule checked at the build stage"
+
+
+def test_run_heading_names_the_rule_stage_and_summary_names_the_run_stage(
+    tmp_path, capsys, monkeypatch
+) -> None:
+    stub_rules(monkeypatch, tmp_path, [_rule()])
+    write(
+        tmp_path,
+        "pyproject.toml",
+        '[project]\ndependencies = ["requests"]\n\n[tool.coverage.report]\nfail_under = 100\n',
+    )
+
+    exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
+
+    lines = capsys.readouterr().out.splitlines()
+    assert exit_code == 1
+    assert lines[0] == "Gaps from build-stage rules"
+    assert lines[-1] == "1 gap from 1 rule checked at the finish stage"
+    assert not any("build stage" in line for line in lines)
 
 
 def test_run_skips_a_rule_whose_when_condition_is_not_met(tmp_path, capsys, monkeypatch) -> None:
@@ -1410,7 +1429,7 @@ def test_run_with_gaps_prints_a_header_a_total_and_rows_within_80_columns(
 
     lines = capsys.readouterr().out.splitlines()
     assert exit_code == 1
-    assert lines[0] == "Gaps (default rules, build stage)"
+    assert lines[0] == "Gaps from build-stage rules"
     assert lines[1].split() == ["ID", "FILE", "MESSAGE"]
     assert lines[-1] == "2 gaps from 2 rules checked at the build stage"
     assert all(len(line) <= 80 for line in lines)
