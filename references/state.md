@@ -15,7 +15,7 @@ answer for itself, the repo wins.
 | `lowered` | gates lowered temporarily: gate, from, to, why |
 | `findings` | the audit ledger: id, severity, confirmed or plausible, the fixing pull request |
 | `checks` | for each expensive model check: the commit it ran at and a hash of the files it read. `checks.audit` also holds `rules`, the rule ids scored, and `gaps`, the rule ids that failed at that commit; a regression is a gap present now and absent there whose rule was scored there too |
-| `noreply_since` | the commit after which every commit must carry a no-reply author email; PRV-001 checks the whole history when it is unset |
+| `noreply_since` | the commit id (7 to 40 lowercase hex characters; anything else is a state error) after which every commit must carry a no-reply author email; PRV-001 checks the whole history when it is unset |
 
 `resume` and `audit` read it through one reader that checks its shape,
 down to the entries of `lowered`, `optins` and `checks`; a bad entry

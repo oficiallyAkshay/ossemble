@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import sys
 import tomllib
@@ -65,7 +66,10 @@ _STATE_SHAPES = {
         isinstance(value, dict)
         or (isinstance(value, list) and all(isinstance(entry, str) for entry in value))
     ),
-    "noreply_since": lambda value: isinstance(value, str),
+    # A commit id only, so git can never read it as an option such as --output.
+    "noreply_since": lambda value: (
+        isinstance(value, str) and re.fullmatch(r"[0-9a-f]{7,40}", value) is not None
+    ),
 }
 _FINISH_COVERAGE_FLOOR = 100
 
@@ -134,12 +138,17 @@ def _check_environment(path: Path) -> dict:
     return {**tools, "identity": identity, "ok": all(tools.values()) and identity}
 
 
+def is_noreply_email(email: str) -> bool:
+    """The one no-reply test, shared with `audit`: a GitHub no-reply address."""
+    return email.strip().lower().endswith(_NOREPLY_SUFFIX)
+
+
 def _has_noreply_identity(path: Path) -> bool:
     """Check that the repo-local git identity is a no-reply GitHub address."""
     result = _git.run_git(path, "config", "user.email")
     if result is None or result.returncode != 0:
         return False
-    return result.stdout.strip().endswith(_NOREPLY_SUFFIX)
+    return is_noreply_email(result.stdout)
 
 
 def _read_stage(path: Path) -> tuple[str, float | None]:
