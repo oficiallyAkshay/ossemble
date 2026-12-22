@@ -204,6 +204,10 @@ def run(args: argparse.Namespace) -> int:
         print(f"ossemble audit: {args.path} is not a directory", file=sys.stderr)
         return 1
     root = root.resolve()
+    _state, state_error = _read_state(root)
+    if state_error:
+        print(f"ossemble audit: {state_error}", file=sys.stderr)
+        return 1
 
     try:
         rules = _load_rules()
