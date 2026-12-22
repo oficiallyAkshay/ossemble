@@ -2760,6 +2760,18 @@ def test_commit_identity_is_noreply_fails_for_a_personal_looking_email(tmp_path)
     assert audit.commit_identity_is_noreply(tmp_path, facts()) is not None
 
 
+def test_commit_identity_is_noreply_passes_for_an_author_under_a_reserved_domain(
+    tmp_path,
+) -> None:
+    init_git_repo(tmp_path, author_email="build-bot@factory.invalid")
+    assert audit.commit_identity_is_noreply(tmp_path, facts()) is None
+
+
+def test_commit_identity_is_noreply_fails_for_a_real_domain_that_reads_noreply(tmp_path) -> None:
+    init_git_repo(tmp_path, author_email="noreply@gmail.com")
+    assert audit.commit_identity_is_noreply(tmp_path, facts()) is not None
+
+
 def test_commit_identity_is_noreply_fails_when_git_cannot_run(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(audit, "_run_git", lambda root, *args: None)
     assert audit.commit_identity_is_noreply(tmp_path, facts()) is not None
