@@ -9,7 +9,15 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tomllib
 from pathlib import Path
+
+_PYPROJECT = Path(__file__).resolve().parents[2] / "pyproject.toml"
+
+
+def _version() -> str:
+    """Read this project's version from pyproject.toml, the one place it is kept."""
+    return tomllib.loads(_PYPROJECT.read_text(encoding="utf-8"))["project"]["version"]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -28,11 +36,21 @@ def main(argv: list[str] | None = None) -> int:
     import resume
     import scaffold
 
-    parser = argparse.ArgumentParser(prog="ossemble")
+    parser = argparse.ArgumentParser(
+        prog="ossemble",
+        description=(
+            "Assembles a finished, trustworthy open source repo from a need or an existing one."
+        ),
+        epilog="Every subcommand, its flags and what each exit code means: references/cli.md",
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {_version()}")
     subparsers = parser.add_subparsers(dest="subcommand", required=True)
     for module in (audit, scaffold, name, resume, floor):
         module.add_parser(subparsers)
 
+    if not (sys.argv[1:] if argv is None else argv):
+        parser.print_help()
+        parser.exit(2)
     args = parser.parse_args(argv)
     return args.run(args)
 

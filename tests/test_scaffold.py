@@ -87,6 +87,39 @@ def test_add_parser_accepts_a_path_repeated_vars_and_check(tmp_path) -> None:
     assert args.check is True
 
 
+def test_an_unknown_set_and_the_help_both_list_every_set_name_in_the_manifest(capsys) -> None:
+    set_names = sorted({entry["set"] for entry in scaffold._load_manifest()})
+    parser = argparse.ArgumentParser(prog="ossemble")
+    scaffold.add_parser(parser.add_subparsers(dest="subcommand"))
+
+    with pytest.raises(SystemExit) as exc_info:
+        parser.parse_args(["scaffold", "--set", "nosuch", "."])
+    assert exc_info.value.code == 2
+    error = capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        parser.parse_args(["scaffold", "--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+
+    assert "invalid choice: 'nosuch'" in error
+    for set_name in set_names:
+        assert set_name in error
+        assert set_name in help_text
+
+
+def test_an_unreadable_manifest_leaves_set_unchecked_so_run_can_name_the_cause(
+    custom_templates, capsys
+) -> None:
+    (custom_templates / "manifest.json").write_text("{not json", encoding="utf-8")
+    parser = argparse.ArgumentParser(prog="ossemble")
+    scaffold.add_parser(parser.add_subparsers(dest="subcommand"))
+
+    args = parser.parse_args(["scaffold", "--set", "anything"])
+    exit_code = args.run(args)
+
+    assert exit_code == 1
+    assert "manifest is not valid json" in capsys.readouterr().err
+
+
 def test_run_fails_one_line_on_stderr_when_the_set_name_is_unknown(
     custom_templates, tmp_path, capsys
 ) -> None:
