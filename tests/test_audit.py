@@ -3519,3 +3519,21 @@ def test_the_hero_rule_reads_a_markdown_image_and_ignores_a_remote_one(tmp_path)
         "# widget\n\n![site](shot.webp?raw=1)\n\n![remote](//example.com/x.svg)\n\n## Features\n",
     )
     assert _hero_gap_ids(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    ("state", "key"),
+    [({"optins": [["a"]]}, "optins"), ({"lowered": ["gate-x"]}, "lowered")],
+    ids=["optins-entry-not-a-string", "lowered-entry-not-an-object"],
+)
+def test_run_exits_one_with_one_stderr_line_for_a_state_entry_of_the_wrong_type(
+    tmp_path, capsys, state, key
+) -> None:
+    write(tmp_path, ".ossemble/state.json", json.dumps(state))
+
+    exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert captured.err == f"ossemble audit: .ossemble/state.json has the wrong shape for: {key}\n"
+    assert captured.out == ""
