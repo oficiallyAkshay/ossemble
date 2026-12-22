@@ -54,7 +54,7 @@ Add ossemble as a skill with the skills CLI. Its path is `oficiallyAkshay/ossemb
 
 ## How it compares
 
-| | [oficiallyAkshay/ossemble](https://github.com/oficiallyAkshay/ossemble) | [AnayDhawan/oss-launch](https://github.com/AnayDhawan/oss-launch) | [zeyuzhangzyz/open-source-hardening-skills](https://github.com/zeyuzhangzyz/open-source-hardening-skills) | [obra/superpowers](https://github.com/obra/superpowers) |
+| | ossemble | oss-launch | hardening skills | superpowers |
 | --- | --- | --- | --- | --- |
 | Shape | skill | skill | skill | skill |
 | Gates from day zero | ✅ | ❌ | ❌ | unknown |
@@ -66,17 +66,19 @@ Add ossemble as a skill with the skills CLI. Its path is `oficiallyAkshay/ossemb
 | Hardening review | ✅ | ✅ | ✅ | ❌ |
 | Auto-merge on open | ✅ | unknown | ❌ | ❌ |
 
+Compared: [oficiallyAkshay/ossemble](https://github.com/oficiallyAkshay/ossemble), [AnayDhawan/oss-launch](https://github.com/AnayDhawan/oss-launch), [zeyuzhangzyz/open-source-hardening-skills](https://github.com/zeyuzhangzyz/open-source-hardening-skills) and [obra/superpowers](https://github.com/obra/superpowers).
+
 ## Security and limits
 
-The credential is `GITHUB_TOKEN`. It is each workflow's own built-in copy, read-only wherever GitHub allows it, and the skill itself uses no token unless the owner opts in.
+The credential is `GITHUB_TOKEN`. It is each workflow's own built-in copy, read-only wherever GitHub allows it, and the skill itself uses no token unless the owner opts in. ossemble never:
 
-- ❌ publishes a package
-- ❌ tags a release
-- ❌ installs an app
-- ❌ changes a repository setting
-- ❌ flips visibility
-- ❌ sends telemetry
-- ❌ stores a token
-- ❌ rewrites history
+- publishes a package
+- tags a release
+- installs an app
+- changes a repository setting
+- flips visibility
+- sends telemetry
+- stores a token
+- rewrites history
 
 By default the coverage gate ramps, 70 while building, 100 at finish, and never drops. By default the owner signs off before boot, on each recommendation, and on the flip to public. It needs git, gh and uv on PATH, and Python 3.11 or newer, and the script itself depends on nothing beyond the standard library. A private repository gets every check, and staying private is a legitimate outcome several recommendations hang on.
