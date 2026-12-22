@@ -2494,6 +2494,18 @@ def test_readme_security_section_is_never_only_passes_for_a_never_only_checklist
     assert audit.readme_security_section_is_never_only(tmp_path, facts()) is None
 
 
+def test_readme_security_section_is_never_only_passes_for_a_plain_list_after_a_never_lead_in(
+    tmp_path,
+) -> None:
+    write(
+        tmp_path,
+        "README.md",
+        "## Security and limits\n\nThe credential is a token. The tool never:\n\n"
+        "- sends telemetry\n- stores a token\n",
+    )
+    assert audit.readme_security_section_is_never_only(tmp_path, facts()) is None
+
+
 def test_readme_security_section_is_never_only_fails_when_a_checked_item_appears(tmp_path) -> None:
     write(
         tmp_path,
