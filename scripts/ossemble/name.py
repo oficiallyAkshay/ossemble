@@ -35,6 +35,14 @@ _OWNER_PICK_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 _TIMEOUT_SECONDS = 10
 _USER_AGENT = "ossemble-name-check"
 _CHECK_ORDER = ("npm", "pypi", "github_user", "github_repo")
+_CHECK_LABELS = {
+    "npm": "npm",
+    "pypi": "PyPI",
+    "github_user": "GitHub user",
+    "github_repo": "GitHub repo",
+}
+# What each check result reads as in a row, in the order the groups are printed.
+_RESULT_WORDS = (("taken", "taken on"), ("error", "check failed on"), ("free", "free on"))
 _HTTP_OK = 200
 _HTTP_NOT_FOUND = 404
 
@@ -98,8 +106,9 @@ def run(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(results, indent=2, sort_keys=True))
     else:
+        width = max(len(result["candidate"]) for result in results)
         for result in results:
-            print(_format_row(result))
+            print(_format_row(result, width=width))
 
     return 0 if all(result["free"] for result in results) else 1
 
@@ -124,16 +133,18 @@ def _screen(candidate: str, *, use_gh: bool) -> dict:
     return {"candidate": candidate, "status": status, "free": status == "free", "checks": checks}
 
 
-def _format_row(result: dict) -> str:
-    """Format one candidate's result as a plain two- or three-column row."""
-    if result["free"]:
-        return f"{result['candidate']}  FREE"
-    detail = ",".join(
-        f"{name}:{result['checks'][name]}"
-        for name in _CHECK_ORDER
-        if result["checks"][name] != "free"
-    )
-    return f"{result['candidate']}  {result['status'].upper()}  {detail}"
+def _format_row(result: dict, *, width: int = 0) -> str:
+    """Format one candidate's result as a row naming each registry by what it found there."""
+    groups = []
+    for check_result, words in _RESULT_WORDS:
+        labels = [
+            _CHECK_LABELS[check]
+            for check in _CHECK_ORDER
+            if result["checks"].get(check) == check_result
+        ]
+        if labels:
+            groups.append(f"{words} {', '.join(labels)}")
+    return f"{result['candidate']:<{width}}  {'; '.join(groups)}".rstrip()
 
 
 def _run_check(candidate: str, check_name: str, probe: Callable[[], str]) -> str:

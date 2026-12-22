@@ -130,7 +130,10 @@ def test_run_sorts_results_by_candidate_and_prints_one_row_each(monkeypatch, cap
 
     out_lines = capsys.readouterr().out.splitlines()
     assert exit_code == 0
-    assert out_lines == ["alpha  FREE", "zeta  FREE"]
+    assert out_lines == [
+        "alpha  free on npm, PyPI, GitHub user, GitHub repo",
+        "zeta   free on npm, PyPI, GitHub user, GitHub repo",
+    ]
 
 
 def test_run_prints_json_when_asked(monkeypatch, capsys) -> None:
@@ -176,7 +179,9 @@ def test_run_returns_one_when_any_candidate_is_not_free(monkeypatch, capsys) -> 
     exit_code = name.run(argparse.Namespace(candidates=["taken"], json=False))
 
     assert exit_code == 1
-    assert capsys.readouterr().out.splitlines() == ["taken  TAKEN  npm:taken"]
+    assert capsys.readouterr().out.splitlines() == [
+        "taken  taken on npm; free on PyPI, GitHub user, GitHub repo"
+    ]
 
 
 def test_run_returns_one_when_a_candidate_is_errored_rather_than_taken(monkeypatch, capsys) -> None:
@@ -195,7 +200,9 @@ def test_run_returns_one_when_a_candidate_is_errored_rather_than_taken(monkeypat
     exit_code = name.run(argparse.Namespace(candidates=["errored"], json=False))
 
     assert exit_code == 1
-    assert capsys.readouterr().out.splitlines() == ["errored  ERROR  github_user:error"]
+    assert capsys.readouterr().out.splitlines() == [
+        "errored  check failed on GitHub user; free on npm, PyPI, GitHub repo"
+    ]
 
 
 def test_run_uses_gh_when_it_is_on_path(monkeypatch) -> None:
@@ -255,7 +262,7 @@ def test_screen_reports_free_when_every_check_is_free(monkeypatch) -> None:
 # --- _format_row --------------------------------------------------------------------------
 
 
-def test_format_row_lists_every_non_free_check_in_a_fixed_order() -> None:
+def test_format_row_names_each_registry_in_words_grouped_by_what_it_found() -> None:
     result = {
         "candidate": "ossemble",
         "status": "error",
@@ -263,7 +270,34 @@ def test_format_row_lists_every_non_free_check_in_a_fixed_order() -> None:
         "checks": {"npm": "free", "pypi": "error", "github_user": "taken", "github_repo": "free"},
     }
 
-    assert name._format_row(result) == "ossemble  ERROR  pypi:error,github_user:taken"
+    assert name._format_row(result, width=12) == (
+        "ossemble      taken on GitHub user; check failed on PyPI; free on npm, GitHub repo"
+    )
+
+
+def test_run_prints_a_free_candidate_as_one_aligned_row_naming_all_four_registries(
+    monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(name.shutil, "which", lambda _tool: None)
+    monkeypatch.setattr(
+        name,
+        "_screen",
+        lambda candidate, use_gh: {
+            "candidate": candidate,
+            "status": "free" if candidate.startswith("zq") else "taken",
+            "free": candidate.startswith("zq"),
+            "checks": dict.fromkeys(
+                name._CHECK_ORDER, "free" if candidate.startswith("zq") else "taken"
+            ),
+        },
+    )
+
+    name.run(argparse.Namespace(candidates=["zqxvfreenametest", "requests"], json=False))
+
+    assert capsys.readouterr().out.splitlines() == [
+        "requests          taken on npm, PyPI, GitHub user, GitHub repo",
+        "zqxvfreenametest  free on npm, PyPI, GitHub user, GitHub repo",
+    ]
 
 
 # --- _run_check ----------------------------------------------------------------------------

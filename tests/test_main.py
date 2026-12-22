@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -48,14 +49,37 @@ def test_calling_main_twice_adds_the_package_directory_to_sys_path_only_once() -
     assert sys.path.count(PACKAGE_DIR) == 1
 
 
-def test_running_with_no_subcommand_exits_with_status_two_and_names_the_missing_argument(
+def test_running_with_no_subcommand_prints_the_full_help_and_exits_with_status_two(
     capsys,
 ) -> None:
     with pytest.raises(SystemExit) as exc_info:
         ossemble_main.main([])
     assert exc_info.value.code == 2
     captured = capsys.readouterr()
-    assert "subcommand" in captured.err
+    assert captured.out.startswith("usage: ossemble")
+    assert "Assembles a finished, trustworthy open source repo" in captured.out
+    assert "references/cli.md" in captured.out
+    for subcommand in SUBCOMMANDS:
+        assert subcommand in captured.out
+
+
+def test_running_from_the_command_line_with_no_subcommand_prints_the_help(
+    monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["ossemble"])
+    with pytest.raises(SystemExit) as exc_info:
+        ossemble_main.main()
+    assert exc_info.value.code == 2
+    assert capsys.readouterr().out.startswith("usage: ossemble")
+
+
+def test_version_prints_the_version_from_pyproject_toml(capsys) -> None:
+    pyproject = Path(PACKAGE_DIR).parents[1] / "pyproject.toml"
+    version = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"]
+    with pytest.raises(SystemExit) as exc_info:
+        ossemble_main.main(["--version"])
+    assert exc_info.value.code == 0
+    assert capsys.readouterr().out == f"ossemble {version}\n"
 
 
 def test_an_unknown_subcommand_exits_with_status_two_and_names_the_invalid_choice(capsys) -> None:
