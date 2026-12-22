@@ -40,6 +40,9 @@ except ImportError:
 
 _TOOLS = ("git", "gh", "uv")
 _NOREPLY_SUFFIX = "@users.noreply.github.com"
+# Top-level domains reserved by RFC 2606 and RFC 6761: no mail is ever
+# delivered there, so an address under one names nobody.
+_RESERVED_TLDS = frozenset({"invalid", "example", "test", "localhost"})
 _STATE_RELATIVE_PATH = ".ossemble/state.json"
 ALLOWED_STATE_KEYS = frozenset(
     {
@@ -139,8 +142,17 @@ def _check_environment(path: Path) -> dict:
 
 
 def is_noreply_email(email: str) -> bool:
-    """The one no-reply test, shared with `audit`: a GitHub no-reply address."""
-    return email.strip().lower().endswith(_NOREPLY_SUFFIX)
+    """The one no-reply test, shared with `audit`.
+
+    A GitHub no-reply address passes, and so does any address whose domain
+    ends in a reserved top-level domain; a real domain that only reads
+    "noreply" does not.
+    """
+    address = email.strip().lower()
+    if address.endswith(_NOREPLY_SUFFIX):
+        return True
+    _local, at, domain = address.rpartition("@")
+    return bool(at) and domain.rstrip(".").rpartition(".")[2] in _RESERVED_TLDS
 
 
 def _has_noreply_identity(path: Path) -> bool:
