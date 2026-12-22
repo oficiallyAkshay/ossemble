@@ -145,7 +145,7 @@ def _score(
     """Evaluate `rules` against `root`/`facts`.
 
     Returns (gaps, recommendations, unverified, checked), where `checked`
-    names the rule ids whose probe ran this run.
+    names the rule ids whose probe ran and reached a verdict this run.
 
     `unverified` names the rule ids whose probe could not reach a verdict
     this run, meaning it depends on `--api` data an unauthenticated or
@@ -200,6 +200,8 @@ def _score(
     unverified_ids = sorted(
         rule["id"] for rule in rules if rule.get("probe") in unverified_probe_names
     )
+    # A probe that found itself unverified ran but settled nothing.
+    checked = [rule_id for rule_id in checked if rule_id not in unverified_ids]
     return gaps, recommendations, unverified_ids, checked
 
 
@@ -208,9 +210,7 @@ def gaps(root: Path, *, use_api: bool = False) -> list[dict]:
     root = Path(root).resolve()
     rules = _load_rules()
     facts = _gather_facts(root, use_api=use_api)
-    gap_rows, _recommendations, _unverified, _checked = _score(
-        root, facts, rules, use_api=use_api
-    )
+    gap_rows, _recommendations, _unverified, _checked = _score(root, facts, rules, use_api=use_api)
     return gap_rows
 
 
@@ -245,9 +245,7 @@ def run(args: argparse.Namespace) -> int:
         print(f"ossemble audit: {exc}", file=sys.stderr)
         return 1
 
-    zizmor_ids = _zizmor_unverified_ids(
-        rules, facts, checked_ids, gap_rows + recommendation_rows
-    )
+    zizmor_ids = _zizmor_unverified_ids(rules, facts, checked_ids, gap_rows + recommendation_rows)
     if args.as_json:
         _print_json(gap_rows, unverified_ids, api=args.api)
     else:
@@ -287,9 +285,12 @@ def _print_json(gap_rows: list[dict], unverified_ids: list[str], *, api: bool) -
     # could not reach have somewhere to go. A missing zizmor shows on
     # stderr and in the plain report, never here, so the JSON stays put.
     if api:
-        print(json.dumps({"gaps": gap_rows, "unverified": unverified_ids}, indent=2, sort_keys=True))
+        print(
+            json.dumps({"gaps": gap_rows, "unverified": unverified_ids}, indent=2, sort_keys=True)
+        )
     else:
         print(json.dumps(gap_rows, indent=2, sort_keys=True))
+
 
 _REPORT_WIDTH = 80
 _FILE_COLUMN_MAX = 24
@@ -1346,8 +1347,10 @@ def coverage_floor_at_least_seventy(root: Path, facts: dict) -> ProbeResult:
     if not isinstance(fail_under, (int, float)) or fail_under < _BUILD_COVERAGE_FLOOR:
         return (
             "pyproject.toml",
-            f"[tool.coverage.report] fail_under {_fail_under_text(fail_under)},"
-            f" below {_BUILD_COVERAGE_FLOOR}",
+            (
+                f"[tool.coverage.report] fail_under {_fail_under_text(fail_under)},"
+                f" below {_BUILD_COVERAGE_FLOOR}"
+            ),
         )
     return None
 
@@ -1361,8 +1364,10 @@ def coverage_floor_is_100_line_and_branch(root: Path, facts: dict) -> ProbeResul
     if fail_under != _FINISH_COVERAGE_FLOOR:
         return (
             "pyproject.toml",
-            f"[tool.coverage.report] fail_under {_fail_under_text(fail_under)},"
-            f" not {_FINISH_COVERAGE_FLOOR}",
+            (
+                f"[tool.coverage.report] fail_under {_fail_under_text(fail_under)},"
+                f" not {_FINISH_COVERAGE_FLOOR}"
+            ),
         )
     if config.get("tool", {}).get("coverage", {}).get("run", {}).get("branch") is not True:
         return ("pyproject.toml", "[tool.coverage.run] branch is not true")
