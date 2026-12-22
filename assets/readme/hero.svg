@@ -86,5 +86,5 @@
   <rect class="bar" x="922" y="287" width="84" height="8" rx="4"/>
   <g class="glyph ok" transform="translate(1050,273) scale(1.2)"><circle cx="10" cy="10" r="8"/><path d="M6.5,10 l2.5,2.5 4.5,-5"/></g>
   <text class="title" x="1020" y="367" font-size="18" text-anchor="middle">A repo a stranger can trust</text>
-  <text class="muted" x="1020" y="391" font-size="18" text-anchor="middle"><tspan x="1020">tests, gates, an honest README,</tspan><tspan x="1020" dy="22">clean history</tspan></text>
+  <text class="muted" x="1020" y="391" font-size="18" text-anchor="middle"><tspan x="1020">tests, gates, an honest README, </tspan><tspan x="1020" dy="22">clean history</tspan></text>
 </svg>
