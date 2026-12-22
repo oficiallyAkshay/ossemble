@@ -807,16 +807,42 @@ class TestFinishGateShape:
         assert "entry: uv run pytest" in hook
         assert "stages: [pre-push]" in hook
 
-    def test_self_audit_installs_zizmor_at_the_pre_commit_pin(self) -> None:
+    @pytest.mark.parametrize(
+        ("path", "job", "runs"),
+        [
+            (".github/workflows/self-audit.yml", "audit", "python3 scripts/ossemble audit"),
+            (".github/workflows/consumers.yml", "consumers", "python3 tests/eval/consumers.py"),
+        ],
+    )
+    def test_workflows_install_zizmor_at_the_pin_they_read_from_the_pre_commit_config(
+        self, path, job, runs
+    ) -> None:
         precommit = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
         pin = re.search(r"zizmor-pre-commit\n    rev: v(\S+)", precommit)
         assert pin is not None
-        steps = _jobs((REPO_ROOT / ".github/workflows/self-audit.yml").read_text(encoding="utf-8"))[
-            "audit"
-        ]
+        steps = _jobs((REPO_ROOT / path).read_text(encoding="utf-8"))[job]
+        read = re.search(r"(?m)^ +(version=.*\.pre-commit-config\.yaml\)\")$", steps)
+        assert read is not None
 
-        install = steps.index(f"pipx install zizmor=={pin.group(1)}")
-        assert install < steps.index("python3 scripts/ossemble audit")
+        shell = subprocess.run(
+            ["bash", "-c", f'{read.group(1)}\nprintf %s "$version"'],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        assert shell.stdout == pin.group(1)
+        assert steps.index('pipx install "zizmor==$version"') < steps.index(runs)
+
+    def test_the_zizmor_version_lives_only_in_the_pre_commit_config(self) -> None:
+        workflows = (REPO_ROOT / ".github/workflows").glob("*.yml")
+        pinned = [w.name for w in workflows if re.search(r"zizmor==\d", w.read_text("utf-8"))]
+        assert pinned == []
+
+    def test_dependabot_bumps_the_pre_commit_hooks(self) -> None:
+        dependabot = (REPO_ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
+        assert '- package-ecosystem: "pre-commit"\n    directory: "/"\n' in dependabot
 
 
 class TestNewOptionalSetsStampIdempotentlyAndPassCheck:
