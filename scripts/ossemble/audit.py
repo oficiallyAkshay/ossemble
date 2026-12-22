@@ -206,17 +206,11 @@ def gaps(root: Path, *, use_api: bool = False) -> list[dict]:
 def run(args: argparse.Namespace) -> int:
     """Audit `args.path` and print the gap table (and, with a `--json` twin, JSON)."""
     root = Path(args.path)
-    if root.is_symlink():
-        print("ossemble audit: refusing to follow a symlink as the target path", file=sys.stderr)
-        return 1
-    if not root.is_dir():
-        print(f"ossemble audit: {args.path} is not a directory", file=sys.stderr)
+    target_error = _target_error(root, args.path)
+    if target_error:
+        print(f"ossemble audit: {target_error}", file=sys.stderr)
         return 1
     root = root.resolve()
-    _state, state_error = _read_state(root)
-    if state_error:
-        print(f"ossemble audit: {state_error}", file=sys.stderr)
-        return 1
 
     try:
         rules = _load_rules()
@@ -251,6 +245,16 @@ def run(args: argparse.Namespace) -> int:
         stage = facts["stage"]
         print(f"{len(gap_rows)} {noun}, {checked} of {len(rules)} rules checked (stage: {stage})")
     return 1 if gap_rows else 0
+
+
+def _target_error(root: Path, given: str) -> str | None:
+    """Say why `root` cannot be audited (a symlink, not a directory, bad state), else None."""
+    if root.is_symlink():
+        return "refusing to follow a symlink as the target path"
+    if not root.is_dir():
+        return f"{given} is not a directory"
+    _state, state_error = _read_state(root.resolve())
+    return state_error or None
 
 
 def _no_rules_reason(facts: dict) -> str:
