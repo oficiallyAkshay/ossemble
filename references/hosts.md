@@ -30,7 +30,7 @@ GitHub facts and tooling quirks the model reads before touching a repo setting o
   git -c credential.helper= -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$(gh auth token)" | base64 | tr -d '\n')" push ...
   ```
   The gh OAuth token and a keychain credential do not always both carry the workflow scope; try the plain push first, fall back to this form on a scope error. (HRD-010)
-- A permission classifier blocks some ruleset and code-scanning writes made through `gh api`, and is not deterministic: retry the same API call once on the owner's explicit go, then fall back to the browser.
+- A permission classifier blocks some ruleset and code-scanning writes made through `gh api`, and is not deterministic. The ruleset fallback, used by `references/build-runbook.md` step 2: retry the same API call once on the owner's explicit go, then make the change in the browser and verify it by reading the ruleset back through the API.
 - GitHub's React settings pages (release, security, ruleset) accept `form_input` for checkboxes and selects, and a DOM `click()` for buttons; a browser tool driving them must verify the result by reading state back, never by trusting the click. An alert-dialog confirmation accepts neither form and needs a different path.
 - A browser automation tool can go dark while any tab in its group sits on a site it cannot classify; close that tab and retry. The same tool can also disconnect transiently mid-batch; retry the same batch once before treating it as broken.
 - A `language: system` pre-commit hook that names a virtualenv executable breaks a plain `git commit` outside that venv; wrap the hook in `uv run --no-sync` so a plain commit still works.

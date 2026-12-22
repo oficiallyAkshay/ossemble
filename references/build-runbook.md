@@ -174,7 +174,8 @@ Builds a repo from a need. Read Ossemble's own `<ossemble>/references/contract.m
 +------------------------------------------------------------+
 | 14 STOP  [YOU]                                                |
 |   one owner checklist (action listing tick, agreements,       |
-|   passkeys), learnings, no-list, keep only optins, leave       |
+|   passkeys), learnings, no-list, keep only optins and          |
+|   noreply_since, leave                                         |
 +------------------------------------------------------------+
 ```
 
@@ -243,7 +244,7 @@ Everything from step 1 collapses into one ask: confirm the scope, pick a prior-a
 
 ## 2 Boot
 
-Who decides: orchestrator alone, no subagents.
+Who decides: orchestrator alone, no subagents. What the orchestrator may write, here and later, is stated once in `<ossemble>/agents/conductor.md`.
 
 Create the repo, set the repo-local no-reply git identity (before any commit, including the orchestrator's own) (PRV-001), write the target's `references/contract.md` (its layout, ownership map and shared interfaces, fixed before any builder starts; the rules schema, template manifest and agent output shapes are read from Ossemble's own contract and never copied), write `.ossemble/state.json` (committed, so it holds nothing private) with the scope, shape, opt-ins and prior-art outcome from the one question, and stamp the boot template set:
 
@@ -251,11 +252,11 @@ Create the repo, set the repo-local no-reply git identity (before any commit, in
 python3 <ossemble>/scripts/ossemble scaffold --set boot --var NAME=<name>
 ```
 
-Write the ruleset as committed JSON and diff it against the live one with `gh api repos/{owner}/{repo}/rulesets`. Attempt the write through the API once; if a permission classifier blocks it (see `references/hosts.md`), do it in the browser instead and verify the result by reading the ruleset back, never by trusting the click. Turn on auto-merge and delete-branch-on-merge with `gh repo edit {owner}/{repo} --enable-auto-merge --enable-rebase-merge --delete-branch-on-merge`; squash and merge commits stay off. (SET-001, SET-002)
+Write the ruleset as committed JSON and diff it against the live one with `gh api repos/{owner}/{repo}/rulesets`. Write it through the API; when a permission classifier blocks the write, follow the ruleset fallback in `references/hosts.md` (Tooling quirks). Turn on auto-merge and delete-branch-on-merge with `gh repo edit {owner}/{repo} --enable-auto-merge --enable-rebase-merge --delete-branch-on-merge`; squash and merge commits stay off. (SET-001, SET-002)
 
 Once boot lands, the build-stage gates are on: identity, secrets scan, hash pins, empty top-level permissions, the ruleset with its required `ci` check, and the formatter. (PRV-001, HRD-007, HRD-005, HRD-001, CI-001)
 
-The dispatcher test the orchestrator owns (`tests/test_main.py`, shared) asserts only the interface: every subcommand registers, `--help` works, exit codes are right. It never asserts a subcommand's behaviour. A behaviour assertion here fails every builder's first real implementation at once, because each stub started out passing it; a builder replacing a stub is expected to satisfy this test unchanged, not fight it.
+The dispatcher test the orchestrator owns (`tests/test_main.py`, shared) follows the shared-test rule in section 1 of `<ossemble>/references/contract.md`.
 
 ## 3 Map
 
@@ -267,28 +268,11 @@ The model draws a table of path to owner, the same shape as `references/contract
 
 Who decides: each builder, inside its own worktree; CI decides whether the PR is right.
 
-Every disjoint owner from the map gets a worktree and a brief (see `references/agents.md` for the brief template). (PRC-001) Each builder:
+Every disjoint owner from the map gets a worktree and a brief. (PRC-001) The brief, from the template in `references/agents.md`, carries every command the builder runs: the worktree, the verification, the commit, the push, the pull request and auto-merge, with the fallback for when GitHub GraphQL is unavailable, and the rebase. CI is the verification; there is no separate verifier pass at this step unless the owner asked to read one first, which they do for README rewrites at step 9. (PRC-003, PRC-004)
 
-```
-git -C "$MAIN" worktree add "$MAIN/.claude/worktrees/<name>" -b claude/<name> origin/main
-cd "$MAIN/.claude/worktrees/<name>" && uv sync
-# edit only the owned paths
-uv run pytest --cov --cov-report=term-missing
-env -u GH_TOKEN -u GITHUB_TOKEN uv run pre-commit run --all-files
-git add <path> <path>
-git commit -m "<plain present-tense sentence>"
-git push -u origin claude/<name>
-gh pr create --title "<same sentence>" --body-file pr-body.md
-gh pr merge --auto --rebase
-```
+After the wave: CI decides each PR, worktrees for merged branches are tidied (`git worktree remove`, delete the local branch), main is checked green, and the coverage floor is raised to the number actually achieved with `python3 <ossemble>/scripts/ossemble floor --coverage-xml coverage.xml`. (PRC-001, TST-001) Parallel PRs that touch the same file rebase; the brief for the later one says so. A PR whose base merged under it gets `--base main` by message, not a relaunch. A dropped builder is followed by the recoverer role (`agents/recoverer.md`), never by a fresh copy of its brief.
 
-Auto-merge is armed the moment the PR opens. (PRC-003) CI is the verification; there is no separate verifier pass at this step unless the owner asked to read one first, which they do for README rewrites at step 9. (PRC-004)
-
-When GitHub GraphQL is unavailable for the session (`references/hosts.md` has the REST replacements), `gh pr create` and `gh pr merge --auto` fail: the orchestrator opens the PR and arms auto-merge by REST instead, and the builder pushes and writes the PR body to a file rather than opening the PR itself. A builder also cannot watch CI itself in that state; the orchestrator reads CI by REST and relays a failure to the builder by message. The builder amends the fix, rebases if the message asks for it, and force-pushes with `--force-with-lease`.
-
-After the wave: CI decides each PR, worktrees for merged branches are tidied (`git worktree remove`, delete the local branch), main is checked green, and the coverage floor is raised to the number actually achieved with `python3 <ossemble>/scripts/ossemble floor --coverage-xml coverage.xml`. (PRC-001, TST-001) Parallel PRs that touch the same file rebase; the brief for the later one says so. A PR whose base merged under it gets `--base main` by message, not a relaunch. A dropped builder is relaunched with the recoverer role in `references/agents.md`, instructed to check the leftovers first: `git status --short` in the worktree, an existing branch, an existing PR; continue rather than duplicate. A container restart kills every background builder, but worktrees and pushed branches survive it, which is why this check comes before any relaunch.
-
-Wave width is whatever the ownership map says, capped by what the host will actually run at once; four builders ran in parallel on this build with no conflicts because no path had two owners. A builder that dies costs only its own worktree's work, not the wave; a container restart's blast radius and the recovery from it are described above. When the host caps concurrency below the number of owners, dispatch in waves by the map's rows rather than splitting an owner's paths, since splitting an owner reintroduces the conflicts the map exists to prevent.
+Wave width is whatever the ownership map says, capped by what the host will actually run at once; four builders ran in parallel on this build with no conflicts because no path had two owners. A builder that dies costs only its own worktree's work, not the wave. When the host caps concurrency below the number of owners, dispatch in waves by the map's rows rather than splitting an owner's paths, since splitting an owner reintroduces the conflicts the map exists to prevent.
 
 ## 5 Lean, prove, cut
 
@@ -296,7 +280,7 @@ Who decides: model, from read-only evidence; the owner only if a cut needs sayin
 
 The order here is fixed: delete, then test, then audit. Ponytail and the live run happen now, before step 6 tightens anything, so nobody writes a test for code that is about to be cut, and the two audits at step 7 read only the final, already-lean code. (STR-005)
 
-Three things run in parallel, all read-only: the ponytail skill in report-only mode over the code (never wired into CI) (STR-005); a live run of the built thing end to end, because a claim is proved by a run, not by tests that can pass while the live path fails (REV-003); and, if a second consumer already exists, a check that it still works against this build. A survey of comparable community repos is part of this second-consumer pass too, in two directions: what the audit flags on them, where a false positive becomes a probe fix, and what they carry that ossemble lacks, judged against the owner's axes and verdicted adopt, recommend or skip with a number.
+Three things run in parallel, all read-only: the ponytail skill in report-only mode over the code (never wired into CI) (STR-005); a live run of the built thing end to end, because a claim is proved by a run, not by tests that can pass while the live path fails (REV-003); and, if a second consumer already exists, a check that it still works against this build. A survey of comparable community repos is part of this second-consumer pass too, one survey scout per repo (`agents/scout.md`). From the scouts' facts the model classifies each audit row (real, false positive or not applicable; a false positive becomes a probe fix) and gives each thing they carry that ossemble lacks a verdict, adopt, recommend or skip, with a number, judged against the owner's axes.
 
 A cut needs a measured number: no measured gain, it goes, even if it was asked for, with the number reported and an offer to reverse. (PRC-010) A cut that a spec line or a test import requires is rejected. (STR-006) Each accepted cut is its own PR, and nothing is tested that is about to be removed.
 
@@ -325,10 +309,10 @@ Who decides: auditor role, read-only, on final code; see `references/agents.md` 
 Two audits, always: a repo audit (efficiency, bugs, potential bugs, hygiene, structure, self-consistency across the README, contributing guide, code and tests, security, graceful failure) and a CI audit (efficiency, parallelism, consolidation, hygiene, structure, graceful failure). (REV-001) Each returns at most fifteen findings, most severe first, each marked confirmed or plausible. (REV-002)
 
 ```
-python3 <ossemble>/scripts/ossemble audit [path] --json
+python3 <ossemble>/scripts/ossemble audit [path] --json --api
 ```
 
-gives the machine-checkable half; the two audits add what only a model can judge.
+gives the machine-checkable half; `--api` also scores the repo settings and ruleset rules, and lists under `unverified` any it could not read; the two audits add what only a model can judge.
 
 ## 8 Fix
 
@@ -390,4 +374,4 @@ ossemble registers the repo itself rather than only handing over a list. Always:
 
 Who decides: the owner.
 
-One checklist of every owner-only step deferred from steps 10, 12 and 13. (PRC-009) Record what was learned and what was refused, so neither is re-proposed next time. Remove every key of `.ossemble/state.json` except `optins`, which the token check reads in CI (delete the file when there are no opt-ins), and leave the repo; a repo is done, not maintained.
+One checklist of every owner-only step deferred from steps 10, 12 and 13. (PRC-009) Record what was learned and what was refused, so neither is re-proposed next time. Remove every key of `.ossemble/state.json` except `optins`, which the token check reads in CI, and `noreply_since`, which PRV-001 reads (delete the file when neither is set), and leave the repo; a repo is done, not maintained.
