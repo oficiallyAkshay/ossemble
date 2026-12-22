@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ossemble import audit
+from scripts.ossemble import audit, resume
 
 BASE_FACTS = {
     "has_workflows": False,
@@ -3608,3 +3608,82 @@ def test_run_exits_one_with_one_stderr_line_for_a_state_entry_of_the_wrong_type(
     assert exit_code == 1
     assert captured.err == f"ossemble audit: .ossemble/state.json has the wrong shape for: {key}\n"
     assert captured.out == ""
+
+
+# ------------------------------- no-reply range, shared no-reply test, every secrets form
+
+
+def test_run_reports_a_state_error_and_writes_no_file_for_an_option_shaped_noreply_since(
+    tmp_path, capsys
+) -> None:
+    init_git_repo(tmp_path)
+    planted = tmp_path / "planted"
+    write(tmp_path, ".ossemble/state.json", json.dumps({"noreply_since": f"--output={planted}"}))
+
+    exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert captured.err == (
+        "ossemble audit: .ossemble/state.json has the wrong shape for: noreply_since\n"
+    )
+    assert list(tmp_path.glob("planted*")) == []
+
+
+def test_commit_identity_is_noreply_never_lets_git_read_noreply_since_as_an_option(
+    tmp_path, monkeypatch
+) -> None:
+    init_git_repo(tmp_path)
+    calls = []
+    monkeypatch.setattr(audit, "_run_git", lambda root, *args: calls.append(args))
+    write(tmp_path, ".ossemble/state.json", json.dumps({"noreply_since": "abc1234"}))
+
+    audit.commit_identity_is_noreply(tmp_path, facts())
+
+    assert calls == [("log", "--format=%H %ae", "--end-of-options", "abc1234..HEAD")]
+
+
+def test_prv_001_row_for_a_personal_email_that_contains_the_word_noreply(tmp_path) -> None:
+    init_git_repo(tmp_path, author_email="jane.noreply@gmail.com")
+
+    assert "PRV-001" in [row["id"] for row in audit.gaps(tmp_path)]
+
+
+def test_audit_and_resume_share_one_noreply_test() -> None:
+    assert audit.is_noreply_email is resume.is_noreply_email
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "${{ toJSON(secrets) }}",
+        "${{ secrets['NPM_TOKEN'] }}",
+        '${{ secrets["NPM_TOKEN"] }}',
+        "${{ secrets[matrix.name] }}",
+        "${{ secrets }}",
+    ],
+    ids=["tojson", "single-quoted-index", "double-quoted-index", "dynamic-index", "whole-object"],
+)
+def test_no_003_row_for_each_other_form_of_reading_a_secret(tmp_path, expression) -> None:
+    workflow(tmp_path, f"jobs:\n  a:\n    steps:\n      - env:\n          T: {expression}\n")
+
+    assert "NO-003" in [row["id"] for row in audit.gaps(tmp_path)]
+
+
+def test_no_003_row_for_a_reusable_workflow_called_with_secrets_inherit(tmp_path) -> None:
+    workflow(tmp_path, "jobs:\n  a:\n    uses: ./.github/workflows/x.yml\n    secrets: inherit\n")
+
+    assert "NO-003" in [row["id"] for row in audit.gaps(tmp_path)]
+
+
+def test_no_003_passes_an_indexed_secret_listed_under_optins_and_the_built_in_token(
+    tmp_path,
+) -> None:
+    workflow(
+        tmp_path,
+        "jobs:\n  a:\n    env:\n      A: ${{ secrets['NPM_TOKEN'] }}\n"
+        '      B: ${{ secrets["GITHUB_TOKEN"] }}\n',
+    )
+    write(tmp_path, ".ossemble/state.json", json.dumps({"optins": ["NPM_TOKEN"]}))
+
+    assert audit.zero_tokens_beyond_builtin_github_token(tmp_path, facts()) is None
