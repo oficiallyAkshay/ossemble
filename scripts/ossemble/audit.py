@@ -524,7 +524,7 @@ def _remote_owner_repo(root: Path) -> str | None:
     result = _run_git(root, "remote", "get-url", "origin")
     if result is None or result.returncode != 0:
         return None
-    match = re.search(r"github\.com[:/]([^/]+)/([^/.]+?)(?:\.git)?$", result.stdout.strip())
+    match = re.search(r"github\.com[:/]([^/]+)/([\w.-]+?)(?:\.git)?$", result.stdout.strip())
     if not match:
         return None
     return f"{match.group(1)}/{match.group(2)}"
@@ -648,10 +648,17 @@ def job_level_permissions_declared(root: Path, facts: dict) -> ProbeResult:
 
 
 def job_timeout_minutes_set(root: Path, facts: dict) -> ProbeResult:
-    """Set `timeout-minutes` on every job."""
+    """Set `timeout-minutes` on every job.
+
+    A job that calls a reusable workflow (`uses:` with no `steps:`) is
+    skipped: GitHub does not allow `timeout-minutes` on such a job.
+    """
     for path, text in _cached(facts, "workflow_items", lambda: _workflow_item_list(root)):
         for name, body in _jobs(text).items():
-            if "timeout-minutes:" not in body:
+            calls_reusable = re.search(r"^\s+uses:", body, re.MULTILINE) and not re.search(
+                r"^\s+steps:", body, re.MULTILINE
+            )
+            if not calls_reusable and "timeout-minutes:" not in body:
                 return (str(path.relative_to(root)), f"job {name!r} has no timeout-minutes")
     return None
 
@@ -856,7 +863,7 @@ def ruff_select_all_with_ignores_justified(root: Path, facts: dict) -> ProbeResu
         if "tests" in glob:
             continue
         for code in codes:
-            if code.startswith("S"):
+            if re.fullmatch(r"S\d*", code):
                 return (
                     "pyproject.toml",
                     f"security rule {code} is ignored outside tests, for {glob!r}",
@@ -872,10 +879,11 @@ def concurrency_keyed_by_ref_on_pr_and_sha_on_push(root: Path, facts: dict) -> P
         needs_sha = "push" in triggers
         if not needs_ref and not needs_sha:
             continue
-        match = re.search(r"^concurrency:\s*$(.*?)(^\S|\Z)", text, re.MULTILINE | re.DOTALL)
+        match = re.search(r"^concurrency:(.*?)$(.*?)(^\S|\Z)", text, re.MULTILINE | re.DOTALL)
         if not match:
             return (str(path.relative_to(root)), "no concurrency block")
-        block = match.group(1)
+        # A flow-style block (`concurrency: { group: ..., ... }`) sits on its own line.
+        block = match.group(1) if match.group(1).strip() else match.group(2)
         if needs_ref and "github.ref" not in block:
             return (
                 str(path.relative_to(root)),
@@ -990,7 +998,8 @@ def readme_headings_are_only_the_fixed_set(root: Path, _facts: dict) -> ProbeRes
     if text is None:
         return ("README.md", "file is missing")
     seen: list[str] = []
-    for match in re.finditer(r"^##\s+(.+)$", text, re.MULTILINE):
+    outside_fences = re.sub(r"^(```|~~~).*?^\1[^\n]*$", "", text, flags=re.MULTILINE | re.DOTALL)
+    for match in re.finditer(r"^##\s+(.+)$", outside_fences, re.MULTILINE):
         normalized = match.group(1).strip().lower()
         if normalized not in README_ALLOWED_HEADINGS:
             return ("README.md", f"heading {match.group(1)!r} is not in the fixed set")
