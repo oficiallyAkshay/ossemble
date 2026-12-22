@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `audit`'s plain report now groups rows under a kind and stage heading with an aligned header, keeps every line within 80 columns and ends with one summary line (`0 gaps from N rules checked at the build stage`), so a clean pass is visible. A run where no rule applies prints `no rules apply:` and the reason, and exits 1. With zizmor missing, the rules it feeds go on an `Unverified:` line and stderr names only their zizmor part. An unset coverage floor reads `fail_under is not set`. `--json` output is unchanged.
 - `audit`'s plain report headings now name the stage of their rules (`Gaps from build-stage rules`), and the summary line alone names the stage the run checked at, so a finish-stage run that fails a build-stage rule no longer names two stages as if both ran. `--json` output is unchanged.
 - `audit`'s plain report now groups rows under a kind and stage heading with an aligned header, keeps every line within 80 columns and ends with one summary line (`no gaps: N rules checked at the build stage`), so a clean pass is visible. With zizmor missing, the rules it feeds go on an `Unverified:` line and stderr names only their zizmor part. An unset coverage floor reads `fail_under is not set`. `--json` output is unchanged.
 - `scaffold` no longer reports drift when only a `uses:` pin and its version comment changed, so `scaffold --set finish` runs after a Dependabot bump; a bumped pin is kept. The boot `.gitignore` now ignores everything in `.ossemble/` except `state.json`.
