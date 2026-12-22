@@ -97,3 +97,18 @@ def test_main_dispatches_a_real_subcommand_and_returns_its_exit_code(tmp_path, c
     exit_code = ossemble_main.main(["resume", str(tmp_path), "--json"])
     capsys.readouterr()
     assert exit_code in (0, 1)
+
+
+def test_top_level_help_prints_a_one_line_description_above_the_subcommands(
+    capsys, monkeypatch
+) -> None:
+    monkeypatch.setenv("COLUMNS", "200")
+    with pytest.raises(SystemExit):
+        ossemble_main.main(["--help"])
+
+    out = capsys.readouterr().out
+    description = out.split("\n\n")[1]
+    assert description == (
+        "Assembles a finished, trustworthy open source repo from a need or an existing one."
+    )
+    assert out.index(description) < out.index("positional arguments:")

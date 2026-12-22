@@ -127,8 +127,12 @@ def _validate_rules(rules: list[dict]) -> None:
 
 def _score(
     root: Path, facts: dict, rules: list[dict], *, use_api: bool
-) -> tuple[list[dict], list[dict], list[str]]:
-    """Evaluate `rules` against `root`/`facts`, returning (gaps, recommendations, unverified).
+) -> tuple[list[dict], list[dict], list[str], tuple[int, int]]:
+    """Evaluate `rules` against `root`/`facts`: (gaps, recommendations, unverified, counts).
+
+    `counts` is (checked, applicable): `applicable` counts the rules whose
+    check, `when` and stage fit this run; `checked` those of them that
+    reached a verdict, so an unverified rule is applicable but not checked.
 
     `unverified` names the rule ids whose probe could not reach a verdict
     this run, meaning it depends on `--api` data an unauthenticated or
@@ -140,6 +144,8 @@ def _score(
     _validate_rules(rules)
     gaps: list[dict[str, str]] = []
     recommendations: list[dict[str, str]] = []
+    applicable = 0
+    ran_probes: list[str | None] = []
     for rule in rules:
         check = rule.get("check")
         if check not in ("audit", "api"):
@@ -150,6 +156,7 @@ def _score(
             continue
         if rule.get("stage") == "finish" and facts["stage"] != "finish":
             continue
+        applicable += 1
 
         probe_name = rule.get("probe")
         probe = PROBES.get(probe_name)
@@ -158,6 +165,7 @@ def _score(
         if probe_name in facts.get("unverified_probes", ()):
             continue
 
+        ran_probes.append(probe_name)
         try:
             result = probe(root, facts)
         except OSError as exc:
@@ -181,7 +189,8 @@ def _score(
     unverified_ids = sorted(
         rule["id"] for rule in rules if rule.get("probe") in unverified_probe_names
     )
-    return gaps, recommendations, unverified_ids
+    checked = sum(name not in unverified_probe_names for name in ran_probes)
+    return gaps, recommendations, unverified_ids, (checked, applicable)
 
 
 def gaps(root: Path, *, use_api: bool = False) -> list[dict]:
@@ -189,7 +198,7 @@ def gaps(root: Path, *, use_api: bool = False) -> list[dict]:
     root = Path(root).resolve()
     rules = _load_rules()
     facts = _gather_facts(root, use_api=use_api)
-    gap_rows, _recommendations, _unverified = _score(root, facts, rules, use_api=use_api)
+    gap_rows, _recommendations, _unverified, _counts = _score(root, facts, rules, use_api=use_api)
     return gap_rows
 
 
@@ -207,7 +216,9 @@ def run(args: argparse.Namespace) -> int:
     try:
         rules = _load_rules()
         facts = _gather_facts(root, use_api=args.api)
-        gap_rows, recommendation_rows, unverified_ids = _score(root, facts, rules, use_api=args.api)
+        gap_rows, recommendation_rows, unverified_ids, (checked, applicable) = _score(
+            root, facts, rules, use_api=args.api
+        )
     except FileNotFoundError:
         print(
             "ossemble audit: no rules/rules.json found beside the ossemble script",
@@ -227,7 +238,24 @@ def run(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
 
+    if not args.as_json:
+        if not applicable:
+            print(f"no rules apply: {_no_rules_reason(facts)}")
+            return 1
+        noun = "gap" if len(gap_rows) == 1 else "gaps"
+        stage = facts["stage"]
+        print(f"{len(gap_rows)} {noun}, {checked} of {len(rules)} rules checked (stage: {stage})")
     return 1 if gap_rows else 0
+
+
+def _no_rules_reason(facts: dict) -> str:
+    """Name what the repo lacks that the rules key on, for the no-rules line."""
+    reasons = []
+    if facts.get("pyproject") is None:
+        reasons.append("no pyproject.toml found")
+    if not facts.get("has_workflows"):
+        reasons.append("no workflow files found")
+    return "; ".join(reasons) or "no rule matches this repository"
 
 
 def _print_report(
@@ -255,12 +283,19 @@ def _print_report(
             print(json.dumps(gap_rows, indent=2, sort_keys=True))
         return
 
+    columns = ("id", "kind", "stage", "file")
+    shown = gap_rows + recommendation_rows
+    widths = {key: max((len(row[key]) for row in shown), default=0) for key in columns}
+
+    def line(row: dict) -> str:
+        return "  ".join([*(row[key].ljust(widths[key]) for key in columns), row["message"]])
+
     for row in gap_rows:
-        print(f"{row['id']}  {row['kind']}  {row['stage']}  {row['file']}  {row['message']}")
+        print(line(row))
     if recommendation_rows:
         print("Recommendations")
         for row in recommendation_rows:
-            print(f"{row['id']}  {row['kind']}  {row['stage']}  {row['file']}  {row['message']}")
+            print(line(row))
     if unverified_ids:
         print(f"Unverified: {', '.join(unverified_ids)}")
 

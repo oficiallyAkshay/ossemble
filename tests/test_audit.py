@@ -232,7 +232,7 @@ def test_run_returns_one_when_an_audit_rule_names_no_probe(tmp_path, capsys, mon
 
 
 def test_run_scores_a_judgment_rule_with_no_probe_without_a_traceback(
-    tmp_path, monkeypatch
+    tmp_path, capsys, monkeypatch
 ) -> None:
     """A `check: judgment` rule needs no probe and never reaches the probe check."""
     stub_rules(
@@ -253,7 +253,8 @@ def test_run_scores_a_judgment_rule_with_no_probe_without_a_traceback(
 
     exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
 
-    assert exit_code == 0
+    assert exit_code == 1
+    assert capsys.readouterr().out.startswith("no rules apply: ")
 
 
 def test_run_turns_a_probes_os_error_into_a_gap_row_instead_of_a_traceback(
@@ -300,22 +301,72 @@ def test_run_prints_a_gap_row_and_returns_one_when_a_default_rule_fails(
 
     captured = capsys.readouterr()
     assert exit_code == 1
-    assert captured.out.strip() == (
+    row, summary = captured.out.splitlines()
+    assert row == (
         "STR-001  default  build  pyproject.toml  [project] dependencies is not empty: ['requests']"
     )
+    assert summary == "1 gap, 1 of 1 rules checked (stage: unknown)"
 
 
-def test_run_prints_nothing_and_returns_zero_when_every_rule_passes(
+def test_run_prints_a_zero_gaps_summary_and_returns_zero_when_every_rule_passes(
     tmp_path, capsys, monkeypatch
 ) -> None:
-    stub_rules(monkeypatch, tmp_path, [_rule()])
-    write(tmp_path, "pyproject.toml", "[project]\ndependencies = []\n")
+    stub_rules(monkeypatch, tmp_path, [_rule(), _rule(id="REV-001", check="judgment")])
+    write(
+        tmp_path,
+        "pyproject.toml",
+        "[project]\ndependencies = []\n\n[tool.coverage.report]\nfail_under = 70\n",
+    )
 
     exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
 
     captured = capsys.readouterr()
     assert exit_code == 0
-    assert captured.out == ""
+    assert captured.out == "0 gaps, 1 of 2 rules checked (stage: build)\n"
+
+
+def test_run_says_no_rules_apply_and_returns_one_when_no_rule_fits_the_repo(
+    tmp_path, capsys, monkeypatch
+) -> None:
+    stub_rules(monkeypatch, tmp_path, [_rule(when={"language": "python"})])
+
+    exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert captured.out == ("no rules apply: no pyproject.toml found; no workflow files found\n")
+
+
+def test_run_json_prints_an_empty_list_and_no_summary_when_no_rule_applies(
+    tmp_path, capsys, monkeypatch
+) -> None:
+    stub_rules(monkeypatch, tmp_path, [_rule(when={"language": "python"})])
+
+    exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=True, api=False))
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert json.loads(captured.out) == []
+
+
+def test_print_report_starts_every_message_at_the_same_column(capsys) -> None:
+    def row(id_: str, kind: str, stage: str, file_: str, message: str) -> dict:
+        return {"id": id_, "kind": kind, "stage": stage, "file": file_, "message": message}
+
+    gap_rows = [
+        row("A-1", "default", "build", "x", "first"),
+        row("B-22", "default", "build", "pyproject.toml", "second"),
+        row("LONG-0001", "default", "finish", "a/b.toml", "third"),
+    ]
+    recommendation_rows = [row("R-3", "recommendation", "build", ".", "fourth")]
+
+    audit._print_report(gap_rows, recommendation_rows, [], as_json=False, api=False)
+
+    lines = capsys.readouterr().out.splitlines()
+    messages = ("first", "second", "third", "fourth")
+    printed = [line for line in lines if line.endswith(messages)]
+    assert len(printed) == 4
+    assert {line.rindex(" ") + 1 for line in printed} == {printed[0].index("first")}
 
 
 def test_run_json_prints_a_sorted_list_of_gap_objects(tmp_path, capsys, monkeypatch) -> None:
@@ -360,8 +411,8 @@ def test_run_skips_a_rule_whose_when_condition_is_not_met(tmp_path, capsys, monk
     exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
 
     captured = capsys.readouterr()
-    assert exit_code == 0
-    assert captured.out == ""
+    assert exit_code == 1
+    assert captured.out.startswith("no rules apply: ")
 
 
 def test_run_skips_a_finish_stage_rule_while_the_repo_is_still_at_the_build_stage(
@@ -377,8 +428,8 @@ def test_run_skips_a_finish_stage_rule_while_the_repo_is_still_at_the_build_stag
     exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
 
     captured = capsys.readouterr()
-    assert exit_code == 0
-    assert captured.out == ""
+    assert exit_code == 1
+    assert captured.out.startswith("no rules apply: ")
 
 
 def test_run_evaluates_a_finish_stage_rule_once_the_coverage_floor_reaches_100(
@@ -406,8 +457,8 @@ def test_run_skips_an_api_rule_when_the_api_flag_is_not_given(
     exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
 
     captured = capsys.readouterr()
-    assert exit_code == 0
-    assert captured.out == ""
+    assert exit_code == 1
+    assert captured.out.startswith("no rules apply: ")
 
 
 def test_run_evaluates_an_api_rule_when_the_api_flag_is_given(
@@ -504,7 +555,10 @@ def test_run_prints_an_unverified_line_in_text_mode(tmp_path, capsys, monkeypatc
 
     captured = capsys.readouterr()
     assert exit_code == 0
-    assert captured.out.strip() == "Unverified: CI-099"
+    assert captured.out.splitlines() == [
+        "Unverified: CI-099",
+        "0 gaps, 0 of 1 rules checked (stage: unknown)",
+    ]
 
 
 def test_gaps_never_includes_an_unverified_probes_marker(tmp_path, monkeypatch) -> None:
