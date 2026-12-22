@@ -14,6 +14,7 @@ import sys
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar, cast
+from urllib.parse import unquote
 
 if TYPE_CHECKING:
     import argparse
@@ -212,6 +213,10 @@ def run(args: argparse.Namespace) -> int:
         print(f"ossemble audit: {args.path} is not a directory", file=sys.stderr)
         return 1
     root = root.resolve()
+    _state, state_error = _read_state(root)
+    if state_error:
+        print(f"ossemble audit: {state_error}", file=sys.stderr)
+        return 1
 
     try:
         rules = _load_rules()
@@ -559,7 +564,7 @@ def _remote_owner_repo(root: Path) -> str | None:
     result = _run_git(root, "remote", "get-url", "origin")
     if result is None or result.returncode != 0:
         return None
-    match = re.search(r"github\.com[:/]([^/]+)/([^/.]+?)(?:\.git)?$", result.stdout.strip())
+    match = re.search(r"github\.com[:/]([^/]+)/([\w.-]+?)(?:\.git)?$", result.stdout.strip())
     if not match:
         return None
     return f"{match.group(1)}/{match.group(2)}"
@@ -683,10 +688,17 @@ def job_level_permissions_declared(root: Path, facts: dict) -> ProbeResult:
 
 
 def job_timeout_minutes_set(root: Path, facts: dict) -> ProbeResult:
-    """Set `timeout-minutes` on every job."""
+    """Set `timeout-minutes` on every job.
+
+    A job that calls a reusable workflow (`uses:` with no `steps:`) is
+    skipped: GitHub does not allow `timeout-minutes` on such a job.
+    """
     for path, text in _cached(facts, "workflow_items", lambda: _workflow_item_list(root)):
         for name, body in _jobs(text).items():
-            if "timeout-minutes:" not in body:
+            calls_reusable = re.search(r"^\s+uses:", body, re.MULTILINE) and not re.search(
+                r"^\s+steps:", body, re.MULTILINE
+            )
+            if not calls_reusable and "timeout-minutes:" not in body:
                 return (str(path.relative_to(root)), f"job {name!r} has no timeout-minutes")
     return None
 
@@ -891,7 +903,7 @@ def ruff_select_all_with_ignores_justified(root: Path, facts: dict) -> ProbeResu
         if "tests" in glob:
             continue
         for code in codes:
-            if code.startswith("S"):
+            if re.fullmatch(r"S\d*", code):
                 return (
                     "pyproject.toml",
                     f"security rule {code} is ignored outside tests, for {glob!r}",
@@ -907,10 +919,11 @@ def concurrency_keyed_by_ref_on_pr_and_sha_on_push(root: Path, facts: dict) -> P
         needs_sha = "push" in triggers
         if not needs_ref and not needs_sha:
             continue
-        match = re.search(r"^concurrency:\s*$(.*?)(^\S|\Z)", text, re.MULTILINE | re.DOTALL)
+        match = re.search(r"^concurrency:(.*?)$(.*?)(^\S|\Z)", text, re.MULTILINE | re.DOTALL)
         if not match:
             return (str(path.relative_to(root)), "no concurrency block")
-        block = match.group(1)
+        # A flow-style block (`concurrency: { group: ..., ... }`) sits on its own line.
+        block = match.group(1) if match.group(1).strip() else match.group(2)
         if needs_ref and "github.ref" not in block:
             return (
                 str(path.relative_to(root)),
@@ -1025,7 +1038,8 @@ def readme_headings_are_only_the_fixed_set(root: Path, _facts: dict) -> ProbeRes
     if text is None:
         return ("README.md", "file is missing")
     seen: list[str] = []
-    for match in re.finditer(r"^##\s+(.+)$", text, re.MULTILINE):
+    outside_fences = re.sub(r"^(```|~~~).*?^\1[^\n]*$", "", text, flags=re.MULTILINE | re.DOTALL)
+    for match in re.finditer(r"^##\s+(.+)$", outside_fences, re.MULTILINE):
         normalized = match.group(1).strip().lower()
         if normalized not in README_ALLOWED_HEADINGS:
             return ("README.md", f"heading {match.group(1)!r} is not in the fixed set")
@@ -1036,7 +1050,6 @@ def readme_headings_are_only_the_fixed_set(root: Path, _facts: dict) -> ProbeRes
     return None
 
 
-_SCREENSHOT_HERO_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 _HERO_IMAGE_SOURCE = re.compile(r"""<img\b[^>]*\bsrc=["']([^"']+)["']|!\[[^\]]*\]\(([^)\s]+)""")
 
 
@@ -1047,8 +1060,10 @@ def readme_hero_is_a_site_screenshot_or_an_existing_spec_hero(
 
     A readmerlin hero is a screenshot of the repo's site: a local PNG, JPEG
     or WebP. An existing spec hero is an SVG with its `.hero.json`
-    spec beside it. A README with no local image before its first section
-    heading has no hero yet and passes; remote images there are badges.
+    spec beside it. Any other local image there (a logo SVG) is no hero,
+    and a README with no hero passes; remote images there are badges. A
+    path starting with `/` is read from the repo root, and `%20`-style
+    escapes are decoded, as GitHub renders them.
     """
     text = _read_text(root / "README.md")
     if text is None:
@@ -1060,17 +1075,9 @@ def readme_hero_is_a_site_screenshot_or_an_existing_spec_hero(
         source = (match.group(1) or match.group(2)).split("#")[0].split("?")[0]
         if re.match(r"^(?:[a-z]+:)?//", source, re.IGNORECASE):
             continue
-        path = (root / source).resolve()
+        path = (root / unquote(source).lstrip("/")).resolve()
         if not path.is_relative_to(resolved_root) or not path.is_file():
             return ("README.md", f"hero image {source!r} is not a file in the repo")
-        if path.suffix.lower() in _SCREENSHOT_HERO_SUFFIXES:
-            continue
-        if path.suffix.lower() == ".svg" and path.with_name(f"{path.stem}.hero.json").is_file():
-            continue
-        return (
-            "README.md",
-            f"hero image {source!r} is neither a site screenshot nor an SVG with a spec beside it",
-        )
     return None
 
 

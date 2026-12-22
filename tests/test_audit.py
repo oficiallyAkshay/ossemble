@@ -337,6 +337,18 @@ def test_run_says_no_rules_apply_and_returns_one_when_no_rule_fits_the_repo(
     assert captured.out == ("no rules apply: no pyproject.toml found; no workflow files found\n")
 
 
+@pytest.mark.parametrize(
+    ("facts", "reason"),
+    [
+        ({"pyproject": {}, "has_workflows": False}, "no workflow files found"),
+        ({"pyproject": None, "has_workflows": True}, "no pyproject.toml found"),
+        ({"pyproject": {}, "has_workflows": True}, "no rule matches this repository"),
+    ],
+)
+def test_no_rules_reason_names_only_what_the_repo_lacks(facts, reason) -> None:
+    assert audit._no_rules_reason(facts) == reason
+
+
 def test_run_json_prints_an_empty_list_and_no_summary_when_no_rule_applies(
     tmp_path, capsys, monkeypatch
 ) -> None:
@@ -893,6 +905,21 @@ def test_remote_owner_repo_parses_a_github_https_remote(tmp_path) -> None:
     assert audit._remote_owner_repo(tmp_path) == "an-owner/a-repo"
 
 
+def test_remote_owner_repo_keeps_a_dot_in_the_repository_name(tmp_path) -> None:
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(
+        ["git", "remote", "add", "origin", "git@github.com:an-owner/dotted.name.git"],
+        cwd=tmp_path,
+        check=True,
+    )
+    assert audit._remote_owner_repo(tmp_path) == "an-owner/dotted.name"
+
+
+def test_unverified_probe_sets_hold_every_api_rule() -> None:
+    api_probes = {rule["probe"] for rule in audit._load_rules() if rule.get("check") == "api"}
+    assert api_probes == {*audit._SETTINGS_PROBES, *audit._RULESET_PROBES}
+
+
 def test_remote_owner_repo_returns_none_for_a_non_github_remote(tmp_path) -> None:
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(
@@ -1402,6 +1429,15 @@ def test_job_timeout_minutes_set_fails_when_a_job_has_none(tmp_path) -> None:
         "jobs:\n  build:\n    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n",
     )
     assert audit.job_timeout_minutes_set(tmp_path, facts()) is not None
+
+
+def test_job_timeout_minutes_set_skips_a_job_that_calls_a_reusable_workflow(tmp_path) -> None:
+    workflow(
+        tmp_path,
+        "jobs:\n  release:\n    permissions:\n      contents: read\n"
+        "    uses: ./.github/workflows/release.yml\n",
+    )
+    assert audit.job_timeout_minutes_set(tmp_path, facts()) is None
 
 
 CHECKOUT_GOOD = (
@@ -1954,6 +1990,18 @@ def test_ruff_select_all_with_ignores_justified_fails_for_a_security_ignore_outs
     assert audit.ruff_select_all_with_ignores_justified(tmp_path, facts()) is not None
 
 
+def test_ruff_select_all_with_ignores_justified_passes_for_a_non_security_rule_starting_with_s(
+    tmp_path,
+) -> None:
+    write(
+        tmp_path,
+        "pyproject.toml",
+        '[tool.ruff.lint]\nselect = ["ALL"]\n\n[tool.ruff.lint.per-file-ignores]\n'
+        '"scripts/*" = ["SIM108", "SLF001"]\n',
+    )
+    assert audit.ruff_select_all_with_ignores_justified(tmp_path, facts()) is None
+
+
 def test_on_triggers_returns_empty_when_there_is_no_on_line() -> None:
     assert audit._on_triggers("jobs: {}\n") == set()
 
@@ -1995,6 +2043,18 @@ def test_concurrency_keyed_by_ref_on_pr_and_sha_on_push_passes_for_the_standard_
 def test_concurrency_keyed_by_ref_on_pr_and_sha_on_push_fails_when_missing(tmp_path) -> None:
     workflow(tmp_path, ON_PULL_REQUEST_AND_PUSH + "jobs: {}\n")
     assert audit.concurrency_keyed_by_ref_on_pr_and_sha_on_push(tmp_path, facts()) is not None
+
+
+def test_concurrency_keyed_by_ref_on_pr_and_sha_on_push_reads_a_flow_style_block(
+    tmp_path,
+) -> None:
+    workflow(
+        tmp_path,
+        ON_PULL_REQUEST_AND_PUSH + "concurrency: { group: "
+        "\"ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}\", "
+        "cancel-in-progress: true }\njobs: {}\n",
+    )
+    assert audit.concurrency_keyed_by_ref_on_pr_and_sha_on_push(tmp_path, facts()) is None
 
 
 def test_concurrency_keyed_by_ref_on_pr_and_sha_on_push_fails_when_not_keyed_by_both(
@@ -2285,6 +2345,15 @@ def test_readme_headings_are_only_the_fixed_set_passes_for_allowed_headings(tmp_
 def test_readme_headings_are_only_the_fixed_set_fails_for_a_forbidden_heading(tmp_path) -> None:
     write(tmp_path, "README.md", "# ossemble\n\n## Quick start\n")
     assert audit.readme_headings_are_only_the_fixed_set(tmp_path, facts()) is not None
+
+
+def test_readme_headings_are_only_the_fixed_set_skips_lines_inside_code_fences(tmp_path) -> None:
+    write(
+        tmp_path,
+        "README.md",
+        "# ossemble\n\n## Features\n\n```markdown\n## Quick start\n```\n\n~~~\n## Another\n~~~\n",
+    )
+    assert audit.readme_headings_are_only_the_fixed_set(tmp_path, facts()) is None
 
 
 def test_readme_headings_are_only_the_fixed_set_fails_for_the_old_bare_security_heading(
@@ -3291,8 +3360,8 @@ _API_RULE_IDS = [
 
 @pytest.mark.parametrize(
     "origin",
-    [None, "https://github.com/octocat/my.repo.git", "https://github.com/octocat/repo/"],
-    ids=["no-origin", "dotted-name", "trailing-slash"],
+    [None, "https://github.com/octocat/repo/"],
+    ids=["no-origin", "trailing-slash"],
 )
 def test_run_with_api_lists_every_settings_and_ruleset_rule_unverified_without_a_readable_origin(
     tmp_path, capsys, monkeypatch, origin
@@ -3552,13 +3621,27 @@ def test_the_hero_rule_passes_an_existing_spec_hero(tmp_path) -> None:
     assert _hero_gap_ids(tmp_path) == []
 
 
-def test_the_hero_rule_fails_an_svg_hero_with_no_spec_beside_it(tmp_path) -> None:
-    write(tmp_path, "assets/readme/hero.svg", "<svg/>")
-    _hero_readme(tmp_path, "assets/readme/hero.svg")
-    assert _hero_gap_ids(tmp_path) == [HERO_RULE]
+def test_the_hero_rule_passes_a_logo_svg_as_no_hero(tmp_path) -> None:
+    write(tmp_path, "docs/_static/logo.svg", "<svg/>")
+    _hero_readme(tmp_path, "docs/_static/logo.svg")
+    assert _hero_gap_ids(tmp_path) == []
 
 
-@pytest.mark.parametrize("source", ["assets/readme/missing.png", "../outside.png"])
+def test_the_hero_rule_resolves_a_leading_slash_from_the_repo_root(tmp_path) -> None:
+    write(tmp_path, "assets/shot.png", "png bytes")
+    _hero_readme(tmp_path, "/assets/shot.png")
+    assert _hero_gap_ids(tmp_path) == []
+
+
+def test_the_hero_rule_unquotes_a_percent_encoded_path(tmp_path) -> None:
+    write(tmp_path, "assets/site shot.png", "png bytes")
+    _hero_readme(tmp_path, "assets/site%20shot.png")
+    assert _hero_gap_ids(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    "source", ["assets/readme/missing.png", "../outside.png", "/missing.png", "/../outside.png"]
+)
 def test_the_hero_rule_fails_a_hero_that_is_not_a_file_in_the_repo(tmp_path, source) -> None:
     write(tmp_path.parent, "outside.png", "png bytes")
     _hero_readme(tmp_path, source)
@@ -3573,3 +3656,21 @@ def test_the_hero_rule_reads_a_markdown_image_and_ignores_a_remote_one(tmp_path)
         "# widget\n\n![site](shot.webp?raw=1)\n\n![remote](//example.com/x.svg)\n\n## Features\n",
     )
     assert _hero_gap_ids(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    ("state", "key"),
+    [({"optins": [["a"]]}, "optins"), ({"lowered": ["gate-x"]}, "lowered")],
+    ids=["optins-entry-not-a-string", "lowered-entry-not-an-object"],
+)
+def test_run_exits_one_with_one_stderr_line_for_a_state_entry_of_the_wrong_type(
+    tmp_path, capsys, state, key
+) -> None:
+    write(tmp_path, ".ossemble/state.json", json.dumps(state))
+
+    exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert captured.err == f"ossemble audit: .ossemble/state.json has the wrong shape for: {key}\n"
+    assert captured.out == ""

@@ -61,6 +61,7 @@ merge either way.
 - **A new template.** Add the file under `templates/`, then an entry in
   `templates/manifest.json` naming its destination, its set and the
   rules it satisfies.
-- **A new agent role.** Add a prompt file under `agents/`. The roster is
-  the directory listing; there is no separate registration step.
+- **A new agent role.** Add a prompt file under `agents/` and its row in
+  the roster table of [references/agents.md](references/agents.md). No
+  code registers it.
 

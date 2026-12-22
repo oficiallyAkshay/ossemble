@@ -50,6 +50,7 @@ Rules for every subcommand:
 | `stage` | `build` or `finish` | when the rule starts to bind |
 | `check` | `audit`, `api` or `judgment` | read from files, read through the GitHub API, or only a model or the owner can tell |
 | `probe` | string, required when `check` is `audit` or `api` | the name of the function in `audit.py` that checks it |
+| `when` | optional object of fact names to required values | the rule is checked only on a repo whose facts match every pair: `has_workflows` (`true` when the repo has a workflow), `language` (for example `python`), `public` (`true` for a public repo, known only under `audit --api`, so a rule that needs it is skipped without `--api`). No `when` means every repo |
 
 Category prefixes: `SCP` scope, `PRC` process, `STR` structure and leanness, `TST` tests and failure, `HRD` hardening, `SET` repo settings, `CI` gates and CI, `REV` review, `DOC` README and brand, `PRV` privacy and history, `DST` distribution, `NO` the no-list.
 
