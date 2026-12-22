@@ -328,7 +328,12 @@ def _print_report(
 
 
 def _print_table(rows: list[dict]) -> None:
-    """Print `rows` grouped by kind and stage, aligned, each line within 80 columns."""
+    """Print `rows` grouped by kind and rule stage, aligned, each line within 80 columns.
+
+    A heading names the stage of its rules, never the stage of the run: a
+    build-stage rule still fails at the finish stage, and the summary line
+    alone names the stage the run checked at.
+    """
     if not rows:
         return
     id_width = max(len("ID"), *(len(row["id"]) for row in rows))
@@ -337,11 +342,11 @@ def _print_table(rows: list[dict]) -> None:
     groups: dict[tuple[str, str], list[dict]] = {}
     for row in rows:
         groups.setdefault((row["kind"], row["stage"]), []).append(row)
-    for (kind, stage), group in sorted(
+    for (kind, rule_stage), group in sorted(
         groups.items(), key=lambda item: (item[0][0] != "default", item[0][1])
     ):
         heading = "Gaps" if kind == "default" else "Recommendations"
-        print(f"{heading} ({kind} rules, {stage} stage)")
+        print(f"{heading} from {rule_stage}-stage rules")
         print(f"  {'ID':<{id_width}}  {'FILE':<{file_width}}  MESSAGE")
         for row in group:
             file_lines = _wrap(row["file"] or "-", file_width)
