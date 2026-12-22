@@ -155,6 +155,36 @@ def test_has_noreply_identity_is_true_for_a_users_noreply_github_com_address(
     assert resume._has_noreply_identity(tmp_path) is True
 
 
+@pytest.mark.parametrize(
+    "email",
+    [
+        "build-bot@factory.invalid",
+        "Builder@Sample.EXAMPLE\n",
+        "bot@ci.test",
+        "bot@localhost",
+        "bot@host.localhost.",
+    ],
+)
+def test_is_noreply_email_accepts_an_address_under_a_reserved_top_level_domain(email) -> None:
+    assert resume.is_noreply_email(email) is True
+
+
+@pytest.mark.parametrize(
+    "email",
+    [
+        "noreply@gmail.com",
+        "noreply.person@mail.org",
+        "person@example.com",
+        "person@invalid.com",
+        "person@test.dev",
+        "factory.invalid",
+        "",
+    ],
+)
+def test_is_noreply_email_rejects_a_real_domain_even_when_it_reads_noreply(email) -> None:
+    assert resume.is_noreply_email(email) is False
+
+
 # --- _read_stage -------------------------------------------------------------------------------
 
 
