@@ -22,10 +22,22 @@ if TYPE_CHECKING:
 
 try:
     from . import _git
-    from .resume import _FINISH_COVERAGE_FLOOR, ALLOWED_STATE_KEYS, _read_state, stage_from_config
+    from .resume import (
+        _FINISH_COVERAGE_FLOOR,
+        ALLOWED_STATE_KEYS,
+        _read_state,
+        is_noreply_email,
+        stage_from_config,
+    )
 except ImportError:
     import _git
-    from resume import _FINISH_COVERAGE_FLOOR, ALLOWED_STATE_KEYS, _read_state, stage_from_config
+    from resume import (
+        _FINISH_COVERAGE_FLOOR,
+        ALLOWED_STATE_KEYS,
+        _read_state,
+        is_noreply_email,
+        stage_from_config,
+    )
 
 _CacheT = TypeVar("_CacheT")
 
@@ -1144,17 +1156,41 @@ def _python_source_files(root: Path, facts: dict) -> list[Path]:
     )
 
 
+# Every way a workflow reads a secret: by name (`secrets.X`, `secrets['X']`), by an
+# expression index (`secrets[matrix.x]`), all at once (`toJSON(secrets)` or
+# `${{ secrets }}`), or passed whole to a reusable workflow (`secrets: inherit`).
+_SECRET_REFERENCE = re.compile(
+    r"\bsecrets\s*(?:\.\s*(?P<dotted>[A-Za-z0-9_]+)"
+    r"|\[\s*(?:'(?P<single>[^']*)'|\"(?P<double>[^\"]*)\"|(?P<dynamic>[^\]\s][^\]]*?))\s*\])"
+    r"|\btoJSON\s*\(\s*secrets\s*\)|\$\{\{\s*secrets\s*\}\}"
+    r"|^\s*secrets\s*:\s*inherit\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def _secret_reference_issue(match: re.Match, allowed: set[str]) -> str | None:
+    """Why one secret reference breaks NO-003, or None for an allowed name."""
+    name = match.group("dotted") or match.group("single") or match.group("double")
+    if name is not None:
+        if name.upper() == "GITHUB_TOKEN" or name in allowed:
+            return None
+        return f"uses secrets.{name}"
+    if match.group("dynamic") is not None:
+        return f"reads secrets[{match.group('dynamic').strip()}], which can name any secret"
+    return f"passes every secret with `{match.group(0).strip()}`"
+
+
 def zero_tokens_beyond_builtin_github_token(root: Path, facts: dict) -> ProbeResult:
     """Confirm no workflow references a secret beyond the built-in GITHUB_TOKEN."""
     state, _error = _read_state(root)
     allowed = set(state.get("optins", ()))
     for path, text in _cached(facts, "workflow_items", lambda: _workflow_item_list(root)):
-        for match in re.finditer(r"secrets\.([A-Za-z0-9_]+)", text):
-            name = match.group(1)
-            if name == "GITHUB_TOKEN" or name in allowed:
+        for match in _SECRET_REFERENCE.finditer(text):
+            issue = _secret_reference_issue(match, allowed)
+            if issue is None:
                 continue
             message = (
-                f"uses secrets.{name} beyond the built-in token, "
+                f"{issue} beyond the built-in token, "
                 "unless recorded under optins in .ossemble/state.json"
             )
             return (str(path.relative_to(root)), message)
@@ -1170,7 +1206,9 @@ def commit_identity_is_noreply(root: Path, _facts: dict) -> ProbeResult:
     """
     state, _error = _read_state(root)
     since = state.get("noreply_since")
-    revisions = [f"{since}..HEAD"] if since else []
+    # The state reader admits only a commit id here; --end-of-options keeps
+    # git from reading the range as an option all the same.
+    revisions = ["--end-of-options", f"{since}..HEAD"] if since else []
     result = _run_git(root, "log", "--format=%H %ae", *revisions)
     if result is None:
         return (".", "could not read git history")
@@ -1180,7 +1218,7 @@ def commit_identity_is_noreply(root: Path, _facts: dict) -> ProbeResult:
         return (".", "no commit history found to check the author identity")
     for line in result.stdout.splitlines():
         sha, _, email = line.partition(" ")
-        if "noreply" not in email:
+        if not is_noreply_email(email):
             return (
                 ".",
                 f"commit {sha[:12]} has an author email that is not a no-reply address: {email}",
