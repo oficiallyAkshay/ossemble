@@ -240,9 +240,6 @@ def run(args: argparse.Namespace) -> int:
         return 1
 
     zizmor_ids = _zizmor_unverified_ids(rules, facts, checked_ids, gap_rows + recommendation_rows)
-    if not args.as_json and not checked_ids and not unverified_ids:
-        print(f"no rules apply: {_no_rules_reason(facts)}")
-        return 1
     if args.as_json:
         _print_json(gap_rows, unverified_ids, api=args.api)
     else:
@@ -272,16 +269,6 @@ def _target_error(root: Path, given: str) -> str | None:
         return f"{given} is not a directory"
     _state, state_error = _read_state(root.resolve())
     return state_error or None
-
-
-def _no_rules_reason(facts: dict) -> str:
-    """Name what the repo lacks that the rules key on, for the no-rules line."""
-    reasons = []
-    if facts.get("pyproject") is None:
-        reasons.append("no pyproject.toml found")
-    if not facts.get("has_workflows"):
-        reasons.append("no workflow files found")
-    return "; ".join(reasons) or "no rule matches this repository"
 
 
 def _zizmor_unverified_ids(

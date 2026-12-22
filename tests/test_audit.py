@@ -253,8 +253,8 @@ def test_run_scores_a_judgment_rule_with_no_probe_without_a_traceback(
 
     exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
 
-    assert exit_code == 1
-    assert capsys.readouterr().out.startswith("no rules apply: ")
+    assert exit_code == 0
+    assert capsys.readouterr().out == "0 gaps from 0 rules checked at the build stage\n"
 
 
 def test_run_turns_a_probes_os_error_into_a_gap_row_instead_of_a_traceback(
@@ -322,7 +322,20 @@ def test_run_prints_one_summary_line_and_returns_zero_when_every_rule_passes(
     assert captured.out == "0 gaps from 1 rule checked at the build stage\n"
 
 
-def test_run_says_no_rules_apply_and_returns_one_when_no_rule_fits_the_repo(
+def test_run_ends_an_empty_folder_with_the_summary_line_under_the_real_rules(
+    tmp_path, capsys
+) -> None:
+    """The shipped rules always check some rule, so an empty folder gets the summary line."""
+    exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
+
+    last_line = capsys.readouterr().out.splitlines()[-1]
+    assert exit_code == 1
+    assert re.fullmatch(
+        r"[1-9]\d* gaps? from [1-9]\d* rules? checked at the build stage", last_line
+    )
+
+
+def test_run_ends_with_the_summary_line_when_no_rule_fits_the_repo(
     tmp_path, capsys, monkeypatch
 ) -> None:
     stub_rules(monkeypatch, tmp_path, [_rule(when={"language": "python"})])
@@ -330,20 +343,8 @@ def test_run_says_no_rules_apply_and_returns_one_when_no_rule_fits_the_repo(
     exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
 
     captured = capsys.readouterr()
-    assert exit_code == 1
-    assert captured.out == "no rules apply: no pyproject.toml found; no workflow files found\n"
-
-
-@pytest.mark.parametrize(
-    ("facts", "reason"),
-    [
-        ({"pyproject": {}, "has_workflows": False}, "no workflow files found"),
-        ({"pyproject": None, "has_workflows": True}, "no pyproject.toml found"),
-        ({"pyproject": {}, "has_workflows": True}, "no rule matches this repository"),
-    ],
-)
-def test_no_rules_reason_names_only_what_the_repo_lacks(facts, reason) -> None:
-    assert audit._no_rules_reason(facts) == reason
+    assert exit_code == 0
+    assert captured.out == "0 gaps from 0 rules checked at the build stage\n"
 
 
 def test_run_json_prints_an_empty_list_and_no_summary_when_no_rule_applies(
@@ -420,8 +421,8 @@ def test_run_skips_a_rule_whose_when_condition_is_not_met(tmp_path, capsys, monk
     exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
 
     captured = capsys.readouterr()
-    assert exit_code == 1
-    assert captured.out == "no rules apply: no workflow files found\n"
+    assert exit_code == 0
+    assert captured.out == "0 gaps from 0 rules checked at the build stage\n"
 
 
 def test_run_skips_a_finish_stage_rule_while_the_repo_is_still_at_the_build_stage(
@@ -437,8 +438,8 @@ def test_run_skips_a_finish_stage_rule_while_the_repo_is_still_at_the_build_stag
     exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
 
     captured = capsys.readouterr()
-    assert exit_code == 1
-    assert captured.out == "no rules apply: no workflow files found\n"
+    assert exit_code == 0
+    assert captured.out == "0 gaps from 0 rules checked at the build stage\n"
 
 
 def test_run_evaluates_a_finish_stage_rule_once_the_coverage_floor_reaches_100(
@@ -466,8 +467,8 @@ def test_run_skips_an_api_rule_when_the_api_flag_is_not_given(
     exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
 
     captured = capsys.readouterr()
-    assert exit_code == 1
-    assert captured.out == "no rules apply: no pyproject.toml found; no workflow files found\n"
+    assert exit_code == 0
+    assert captured.out == "0 gaps from 0 rules checked at the build stage\n"
 
 
 def test_run_evaluates_an_api_rule_when_the_api_flag_is_given(

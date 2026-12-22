@@ -26,9 +26,7 @@ probe could settle this run (an `--api` read `gh` could not make, or the
 zizmor part of a rule when zizmor is missing) are listed on an
 `Unverified:` line. The report always ends with one summary line,
 `G gaps from N rules checked at the <stage> stage` (`0 gaps` on a clean
-pass), plus `; U unverified` when any are. When no rule applies to the
-repo it prints `no rules apply:` and the reason (such as
-`no pyproject.toml found`) instead, and exits 1. `--json` output is
+pass), plus `; U unverified` when any are. `--json` output is
 unchanged. Only `name`, and `audit --api`, touch the
 network; everything else is offline and deterministic (sorted output,
 no timestamps, no absolute paths).
