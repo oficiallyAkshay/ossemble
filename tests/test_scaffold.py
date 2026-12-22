@@ -469,6 +469,46 @@ def test_run_refuses_to_overwrite_a_file_that_was_hand_edited(
     ) == "a person wrote this by hand\n"
 
 
+def test_run_keeps_a_bumped_action_pin_and_still_refuses_a_hand_edit_beside_it(
+    custom_templates, tmp_path, capsys
+) -> None:
+    pinned = "      - uses: actions/checkout@" + "a" * 40 + " # v1.0.0\n"
+    (custom_templates / "ci.yml").write_text("steps:\n" + pinned, encoding="utf-8")
+    _write_manifest(
+        custom_templates,
+        [{"src": "ci.yml", "dest": "ci.yml", "set": "boot", "vars": [], "rules": []}],
+    )
+    bumped = "steps:\n      - uses: actions/checkout@" + "b" * 40 + " # v2.0.0\n"
+    (tmp_path / "ci.yml").write_text(bumped, encoding="utf-8")
+
+    assert scaffold.run(_make_args(path=str(tmp_path), set_name="boot")) == 0
+    assert (tmp_path / "ci.yml").read_text(encoding="utf-8") == bumped
+
+    (tmp_path / "ci.yml").write_text(bumped + "# hand edit\n", encoding="utf-8")
+    assert scaffold.run(_make_args(path=str(tmp_path), set_name="boot")) == 1
+    assert capsys.readouterr().err == "drift: ci.yml\n"
+
+
+def test_the_boot_gitignore_tracks_the_state_file_and_ignores_the_rest_of_its_folder(
+    tmp_path,
+) -> None:
+    boot = _make_args(path=str(tmp_path), set_name="boot", variables=["NAME=widget"])
+    assert scaffold.run(boot) == 0
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ".ossemble").mkdir()
+    (tmp_path / ".ossemble" / "state.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / ".ossemble" / "scratch.tmp").write_text("scratch\n", encoding="utf-8")
+
+    status = subprocess.run(
+        ["git", "-C", str(tmp_path), "status", "--porcelain", "-uall", "--", ".ossemble"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+    assert status.splitlines() == ["?? .ossemble/state.json"]
+
+
 def test_run_with_check_reports_pending_creates_and_writes_nothing(
     custom_templates, tmp_path, capsys
 ) -> None:
@@ -1064,6 +1104,31 @@ class TestFinishStampWritesAllOrNothing:
         assert exit_code == 0
         data = tomllib.loads((tmp_path / "pyproject.toml").read_text(encoding="utf-8"))
         assert data["tool"]["coverage"]["report"]["fail_under"] == 100
+
+    def test_finish_over_a_boot_stamp_with_a_bumped_action_pin_stamps_the_whole_set(
+        self, tmp_path
+    ) -> None:
+        self._boot_then_raise_floor(tmp_path, 70)
+        ci = tmp_path / ".github" / "workflows" / "ci.yml"
+        text = ci.read_text(encoding="utf-8")
+        bumped = re.sub(
+            r"actions/checkout@[0-9a-f]{40} # \S+",
+            "actions/checkout@" + "f" * 40 + " # v99.0.0",
+            text,
+        )
+        assert bumped != text
+        ci.write_text(bumped, encoding="utf-8")
+
+        exit_code = scaffold.run(
+            _make_args(
+                path=str(tmp_path),
+                set_name="finish",
+                variables=["NAME=widget", "COVERAGE_FLOOR=70"],
+            )
+        )
+
+        assert exit_code == 0
+        assert "codecov/codecov-action@" in ci.read_text(encoding="utf-8")
 
     def test_the_build_runbook_tighten_step_passes_name_and_coverage_floor(self) -> None:
         runbook = (REPO_ROOT / "references" / "build-runbook.md").read_text(encoding="utf-8")
