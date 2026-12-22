@@ -58,3 +58,11 @@ def test_the_readme_has_no_code_fence_shell_snippet_em_dash_or_forbidden_heading
     assert "—" not in README
     for heading in ("Limits", "Configuration", "Quick start", "Installation", "Usage"):
         assert f"## {heading}" not in README
+
+
+def test_the_hero_text_is_18_or_larger() -> None:
+    # 18 is the smallest size that renders at or above 12 px in the README column.
+    hero = (REPO_ROOT / "assets" / "readme" / "hero.svg").read_text(encoding="utf-8")
+    sizes = [float(size) for size in re.findall(r'font-size="([0-9.]+)"', hero)]
+    assert sizes
+    assert min(sizes) >= 18
