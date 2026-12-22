@@ -11,8 +11,11 @@ other subcommand.
 Regressions are found by comparing the current gap ids from `audit.gaps`
 against the baseline recorded the last time `resume` ran, stored in
 `.ossemble/state.json` under `checks.audit`. A gap id present now and
-absent from that baseline is a regression. After reporting, the baseline
-is written back for next time.
+absent from that baseline is a regression, unless the rules changed
+since (the stored rules hash differs) and its rule was not in the
+baseline's rule list: then it is a new-rule gap, listed apart. With no
+stored audit the regressions read "no baseline". After reporting, the
+baseline is written back for next time.
 """
 
 from __future__ import annotations
@@ -50,12 +53,19 @@ ALLOWED_STATE_KEYS = frozenset(
         "noreply_since",
     }
 )
-# The keys a reader relies on, and the JSON types each may hold.
+# The keys a reader relies on, and the shape each must have, down to its entries.
 _STATE_SHAPES = {
-    "lowered": (list,),
-    "checks": (dict,),
-    "optins": (list, dict),
-    "noreply_since": (str,),
+    "lowered": lambda value: (
+        isinstance(value, list) and all(isinstance(entry, dict) for entry in value)
+    ),
+    "checks": lambda value: (
+        isinstance(value, dict) and all(isinstance(entry, dict) for entry in value.values())
+    ),
+    "optins": lambda value: (
+        isinstance(value, dict)
+        or (isinstance(value, list) and all(isinstance(entry, str) for entry in value))
+    ),
+    "noreply_since": lambda value: isinstance(value, str),
 }
 _FINISH_COVERAGE_FLOOR = 100
 
@@ -77,12 +87,18 @@ def run(args: argparse.Namespace) -> int:
     if path.is_symlink():
         print("ossemble resume: refusing to follow a symlink as the target path", file=sys.stderr)
         return 1
+    if not path.is_dir():
+        print(f"ossemble resume: {args.path} is not a directory", file=sys.stderr)
+        return 1
+    state, state_error = _read_state(path)
+    if state_error:
+        print(f"ossemble resume: {state_error}", file=sys.stderr)
+        return 1
 
     environment = _check_environment(path)
     stage, coverage_floor = _read_stage(path)
-    state, state_error = _read_state(path)
     lowered = state.get("lowered", [])
-    regressions, gap_count, new_baseline, audit_error = _audit_check(path, state)
+    regressions, new_rule_gaps, gap_count, new_baseline, audit_error = _audit_check(path, state)
     next_step = _next_step(environment, stage, lowered)
 
     report = {
@@ -90,14 +106,14 @@ def run(args: argparse.Namespace) -> int:
         "stage": stage,
         "coverage_floor": coverage_floor,
         "regressions": regressions,
+        "new_rule_gaps": new_rule_gaps,
         "gaps": gap_count,
         "lowered": lowered,
         "next_step": next_step,
     }
 
-    errors = [error for error in (state_error, audit_error) if error]
-    for error in errors:
-        print(f"ossemble resume: {error}", file=sys.stderr)
+    if audit_error:
+        print(f"ossemble resume: {audit_error}", file=sys.stderr)
 
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))
@@ -105,10 +121,10 @@ def run(args: argparse.Namespace) -> int:
         for line in _format_report(report):
             print(line)
 
-    if new_baseline is not None and not errors:
+    if new_baseline is not None and not audit_error:
         _write_baseline(path, new_baseline)
 
-    return 0 if environment["ok"] and not errors else 1
+    return 0 if environment["ok"] and not audit_error else 1
 
 
 def _check_environment(path: Path) -> dict:
@@ -169,9 +185,7 @@ def _read_state(path: Path) -> tuple[dict, str | None]:
     if not isinstance(data, dict):
         return {}, f"{_STATE_RELATIVE_PATH} must hold a JSON object"
     problems = sorted(
-        key
-        for key, types in _STATE_SHAPES.items()
-        if key in data and not isinstance(data[key], types)
+        key for key, has_shape in _STATE_SHAPES.items() if key in data and not has_shape(data[key])
     )
     if problems:
         kept = {key: value for key, value in data.items() if key not in problems}
@@ -179,41 +193,51 @@ def _read_state(path: Path) -> tuple[dict, str | None]:
     return data, None
 
 
-def _audit_check(path: Path, state: dict) -> tuple[str, int, dict | None, str | None]:
-    """Run a live audit and compare it to the recorded baseline.
+def _audit_check(path: Path, state: dict) -> tuple[str, str, int, dict | None, str | None]:
+    """Run a live audit and compare it, like with like, to the recorded baseline.
 
-    Returns (regressions text, current gap count, the new `checks.audit`
-    baseline to write back or None when there is nothing to write, and the
-    cause when the audit itself failed, such as a malformed rules.json or a
-    file that is not UTF-8).
+    Returns (regressions text, new-rule gaps text, current gap count, the
+    new `checks.audit` baseline to write back or None when there is
+    nothing to write, and the cause when the audit itself failed, such as
+    a malformed rules.json or a file that is not UTF-8). A gap absent from
+    the baseline is a regression only when its rule was scored there too:
+    when the rules hash differs, a gap from a rule the baseline did not
+    list is a new-rule gap instead.
     """
     try:
         import audit as audit_module
     except ImportError:
-        return "audit not available", 0, None, None
+        return "audit not available", "none", 0, None, None
 
     try:
         gap_ids = sorted(row["id"] for row in audit_module.gaps(path))
     except (AttributeError, TypeError, ValueError, KeyError, RuntimeError, OSError) as error:
-        return "audit failed", 0, None, f"audit failed: {error}"
+        return "audit failed", "none", 0, None, f"audit failed: {error}"
 
+    rules_hash, rule_ids = _rules_fingerprint(audit_module)
     commit = _head_commit(path)
     if commit is None:
-        return "no baseline", len(gap_ids), None, None
+        return "no baseline", "none", len(gap_ids), None, None
 
-    baseline = state.get("checks", {}).get("audit") or {}
-    if baseline:
-        new_ids = sorted(set(gap_ids) - set(baseline.get("gaps", [])))
-        regressions = ", ".join(new_ids) if new_ids else "none"
+    baseline = state.get("checks", {}).get("audit")
+    new_rule_ids: list[str] = []
+    if baseline is None:
+        regressions = "no baseline"
     else:
-        regressions = "none"
+        new_ids = sorted(set(gap_ids) - set(baseline.get("gaps", [])))
+        if baseline.get("hash") != rules_hash:
+            old_rules = set(baseline.get("rules", []))
+            new_rule_ids = [gap_id for gap_id in new_ids if gap_id not in old_rules]
+            new_ids = [gap_id for gap_id in new_ids if gap_id in old_rules]
+        regressions = ", ".join(new_ids) or "none"
 
     new_baseline = {
         "commit": commit,
-        "hash": _rules_hash(audit_module),
+        "hash": rules_hash,
+        "rules": rule_ids,
         "gaps": gap_ids,
     }
-    return regressions, len(gap_ids), new_baseline, None
+    return regressions, ", ".join(new_rule_ids) or "none", len(gap_ids), new_baseline, None
 
 
 def _head_commit(path: Path) -> str | None:
@@ -224,13 +248,18 @@ def _head_commit(path: Path) -> str | None:
     return result.stdout.strip()
 
 
-def _rules_hash(audit_module: ModuleType) -> str | None:
-    """A sha256 of the rules.json audit scored against."""
+def _rules_fingerprint(audit_module: ModuleType) -> tuple[str | None, list[str]]:
+    """A sha256 of the rules.json audit scored against, and the rule ids it holds.
+
+    Called only after `audit.gaps` succeeded, so the file has already
+    parsed as a list of rule objects.
+    """
     try:
         text = audit_module.rules_path().read_text(encoding="utf-8")
     except OSError:
-        return None
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+        return None, []
+    rule_ids = sorted(str(rule.get("id")) for rule in json.loads(text))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest(), rule_ids
 
 
 def _write_baseline(path: Path, new_baseline: dict) -> None:
@@ -292,6 +321,7 @@ def _format_report(report: dict) -> list[str]:
     lines.append(f"stage: {report['stage']}{floor_text}")
     lines.append(f"gaps: {report['gaps']}")
     lines.append(f"regressions: {report['regressions']}")
+    lines.append(f"new-rule gaps: {report['new_rule_gaps']}")
     if report["lowered"]:
         entries = "; ".join(_format_lowered_entry(entry) for entry in report["lowered"])
         lines.append(f"lowered: {entries}")

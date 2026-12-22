@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -285,13 +286,14 @@ def test_audit_check_reports_not_available_when_audit_cannot_be_imported(
     monkeypatch, tmp_path
 ) -> None:
     monkeypatch.setitem(sys.modules, "audit", None)
-    assert resume._audit_check(tmp_path, {}) == ("audit not available", 0, None, None)
+    assert resume._audit_check(tmp_path, {}) == ("audit not available", "none", 0, None, None)
 
 
 def test_audit_check_fails_and_names_the_cause_when_gaps_is_missing(monkeypatch, tmp_path) -> None:
     monkeypatch.setitem(sys.modules, "audit", types.ModuleType("audit"))
     assert resume._audit_check(tmp_path, {}) == (
         "audit failed",
+        "none",
         0,
         None,
         "audit failed: module 'audit' has no attribute 'gaps'",
@@ -304,7 +306,13 @@ def test_audit_check_fails_and_names_the_cause_when_gaps_raises(monkeypatch, tmp
         stub, "gaps", lambda path, use_api=False: (_ for _ in ()).throw(RuntimeError("broken"))
     )
     monkeypatch.setitem(sys.modules, "audit", stub)
-    assert resume._audit_check(tmp_path, {}) == ("audit failed", 0, None, "audit failed: broken")
+    assert resume._audit_check(tmp_path, {}) == (
+        "audit failed",
+        "none",
+        0,
+        None,
+        "audit failed: broken",
+    )
 
 
 def test_audit_check_reports_no_baseline_when_the_repo_has_no_commits(
@@ -313,22 +321,22 @@ def test_audit_check_reports_no_baseline_when_the_repo_has_no_commits(
     _stub_audit(monkeypatch, tmp_path, ["CI-001"])
     _init_git_repo(tmp_path, commit=False)
 
-    regressions, gap_count, new_baseline, _error = resume._audit_check(tmp_path, {})
+    regressions, _new_rule_gaps, gap_count, new_baseline, _error = resume._audit_check(tmp_path, {})
 
     assert regressions == "no baseline"
     assert gap_count == 1
     assert new_baseline is None
 
 
-def test_audit_check_reports_none_and_a_new_baseline_when_none_was_recorded(
+def test_audit_check_reports_no_baseline_and_writes_one_when_none_was_recorded(
     monkeypatch, tmp_path
 ) -> None:
     _stub_audit(monkeypatch, tmp_path, ["CI-001", "STR-001"])
     _init_git_repo(tmp_path)
 
-    regressions, gap_count, new_baseline, _error = resume._audit_check(tmp_path, {})
+    regressions, _new_rule_gaps, gap_count, new_baseline, _error = resume._audit_check(tmp_path, {})
 
-    assert regressions == "none"
+    assert regressions == "no baseline"
     assert gap_count == 2
     assert new_baseline is not None
     assert new_baseline["gaps"] == ["CI-001", "STR-001"]
@@ -341,9 +349,12 @@ def test_audit_check_reports_a_regression_for_a_gap_absent_from_the_baseline(
 ) -> None:
     _stub_audit(monkeypatch, tmp_path, ["CI-001", "STR-001"])
     _init_git_repo(tmp_path)
-    state = {"checks": {"audit": {"commit": "old", "hash": "old", "gaps": ["CI-001"]}}}
+    same_rules = hashlib.sha256(b"[]\n").hexdigest()
+    state = {"checks": {"audit": {"commit": "old", "hash": same_rules, "gaps": ["CI-001"]}}}
 
-    regressions, gap_count, new_baseline, _error = resume._audit_check(tmp_path, state)
+    regressions, _new_rule_gaps, gap_count, new_baseline, _error = resume._audit_check(
+        tmp_path, state
+    )
 
     assert regressions == "STR-001"
     assert gap_count == 2
@@ -356,7 +367,9 @@ def test_audit_check_reports_none_when_the_baseline_has_no_new_gaps(monkeypatch,
     _init_git_repo(tmp_path)
     state = {"checks": {"audit": {"commit": "old", "hash": "old", "gaps": ["CI-001", "STR-001"]}}}
 
-    regressions, gap_count, new_baseline, _error = resume._audit_check(tmp_path, state)
+    regressions, _new_rule_gaps, gap_count, new_baseline, _error = resume._audit_check(
+        tmp_path, state
+    )
 
     assert regressions == "none"
     assert gap_count == 1
@@ -386,24 +399,26 @@ def test_head_commit_is_none_when_git_cannot_run(monkeypatch, tmp_path) -> None:
     assert resume._head_commit(tmp_path) is None
 
 
-# --- _rules_hash ---------------------------------------------------------------------------------
+# --- _rules_fingerprint ---------------------------------------------------------------------------
 
 
-def test_rules_hash_hashes_the_rules_file_contents(tmp_path) -> None:
+def test_rules_fingerprint_hashes_the_rules_file_and_lists_its_rule_ids(tmp_path) -> None:
+    content = '[{"id": "STR-001"}, {"id": "CI-001"}]\n'
     rules_file = tmp_path / "rules.json"
-    rules_file.write_text("[]\n", encoding="utf-8")
+    rules_file.write_text(content, encoding="utf-8")
     stub = types.ModuleType("audit")
     _set_module_attr(stub, "rules_path", lambda: rules_file)
 
-    import hashlib
+    assert resume._rules_fingerprint(stub) == (
+        hashlib.sha256(content.encode("utf-8")).hexdigest(),
+        ["CI-001", "STR-001"],
+    )
 
-    assert resume._rules_hash(stub) == hashlib.sha256(b"[]\n").hexdigest()
 
-
-def test_rules_hash_is_none_when_the_rules_file_cannot_be_read(tmp_path) -> None:
+def test_rules_fingerprint_is_empty_when_the_rules_file_cannot_be_read(tmp_path) -> None:
     stub = types.ModuleType("audit")
     _set_module_attr(stub, "rules_path", lambda: tmp_path / "missing.json")
-    assert resume._rules_hash(stub) is None
+    assert resume._rules_fingerprint(stub) == (None, [])
 
 
 # --- _write_baseline -----------------------------------------------------------------------------
@@ -535,6 +550,7 @@ def test_format_report_lists_the_missing_tools_and_identity_problem_when_not_ok(
         "stage": "unknown",
         "coverage_floor": None,
         "regressions": "audit not available",
+        "new_rule_gaps": "none",
         "gaps": 0,
         "lowered": [],
         "next_step": "fix the environment",
@@ -557,6 +573,7 @@ def test_format_report_shows_only_the_identity_line_when_every_tool_is_present()
         "stage": "unknown",
         "coverage_floor": None,
         "regressions": "audit not available",
+        "new_rule_gaps": "none",
         "gaps": 0,
         "lowered": [],
         "next_step": "fix the environment",
@@ -574,6 +591,7 @@ def test_format_report_shows_only_the_missing_line_when_the_identity_is_fine() -
         "stage": "unknown",
         "coverage_floor": None,
         "regressions": "audit not available",
+        "new_rule_gaps": "none",
         "gaps": 0,
         "lowered": [],
         "next_step": "fix the environment",
@@ -591,6 +609,7 @@ def test_format_report_shows_the_coverage_floor_and_lowered_entries_when_present
         "stage": "build",
         "coverage_floor": 70,
         "regressions": "audit not available",
+        "new_rule_gaps": "none",
         "gaps": 0,
         "lowered": [{"gate": "coverage", "from": 100, "to": 70, "why": "still building"}],
         "next_step": "continue",
@@ -692,7 +711,7 @@ def test_run_prints_gaps_and_regressions_and_writes_a_baseline(
     captured = capsys.readouterr()
     assert exit_code == 0
     assert "gaps: 1" in captured.out
-    assert "regressions: none" in captured.out
+    assert "regressions: no baseline" in captured.out
     state = json.loads((tmp_path / ".ossemble" / "state.json").read_text())
     assert state["checks"]["audit"]["gaps"] == ["CI-001"]
 
@@ -857,3 +876,128 @@ def test_read_state_reports_optins_and_noreply_since_with_the_wrong_shape(tmp_pa
 
     assert state == {"scope": "x"}
     assert error == ".ossemble/state.json has the wrong shape for: noreply_since, optins"
+
+
+# --- bad input stops with one line ---------------------------------------------------------------
+
+
+def test_run_exits_one_with_one_line_when_the_path_is_not_a_directory(tmp_path, capsys) -> None:
+    missing = tmp_path / "no-such-folder"
+
+    exit_code = resume.run(argparse.Namespace(path=str(missing), json=False))
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert captured.err == f"ossemble resume: {missing} is not a directory\n"
+    assert captured.out == ""
+
+
+@pytest.mark.parametrize(
+    ("state", "key"),
+    [({"optins": [["a"]]}, "optins"), ({"lowered": ["gate-x"]}, "lowered")],
+    ids=["optins-entry-not-a-string", "lowered-entry-not-an-object"],
+)
+def test_run_exits_one_with_one_stderr_line_for_a_state_entry_of_the_wrong_type(
+    monkeypatch, tmp_path, capsys, state, key
+) -> None:
+    _all_tools_present(monkeypatch)
+    _fake_git_config(monkeypatch, "1+owner@users.noreply.github.com\n")
+    _use_the_real_audit(monkeypatch)
+    state_dir = tmp_path / ".ossemble"
+    state_dir.mkdir()
+    (state_dir / "state.json").write_text(json.dumps(state), encoding="utf-8")
+
+    exit_code = resume.run(argparse.Namespace(path=str(tmp_path), json=False))
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert captured.err == f"ossemble resume: .ossemble/state.json has the wrong shape for: {key}\n"
+    assert captured.out == ""
+
+
+def test_read_state_rejects_checks_whose_entries_are_not_objects(tmp_path) -> None:
+    state_dir = tmp_path / ".ossemble"
+    state_dir.mkdir()
+    (state_dir / "state.json").write_text(json.dumps({"checks": {"audit": ["CI-001"]}}))
+
+    state, error = resume._read_state(tmp_path)
+
+    assert state == {}
+    assert error == ".ossemble/state.json has the wrong shape for: checks"
+
+
+# --- like with like: the rules hash ---------------------------------------------------------------
+
+
+def _stub_audit_with_rules(monkeypatch, tmp_path, gap_ids: list[str], rule_ids: list[str]) -> None:
+    """A fake `audit` whose rules.json lists `rule_ids`, so its hash and ids are real."""
+    _stub_audit(monkeypatch, tmp_path, gap_ids)
+    rules_file = tmp_path.parent / f"{tmp_path.name}-rules.json"
+    rules_file.write_text(json.dumps([{"id": rule_id} for rule_id in rule_ids]), encoding="utf-8")
+
+
+def test_audit_check_reports_no_baseline_when_no_audit_was_stored(monkeypatch, tmp_path) -> None:
+    _stub_audit(monkeypatch, tmp_path, ["CI-001"])
+    _init_git_repo(tmp_path)
+
+    regressions, _new_rule_gaps, _count, new_baseline, _error = resume._audit_check(tmp_path, {})
+
+    assert regressions == "no baseline"
+    assert new_baseline is not None
+
+
+def test_audit_check_lists_new_rule_gaps_apart_from_regressions_when_the_rules_hash_differs(
+    monkeypatch, tmp_path
+) -> None:
+    _stub_audit_with_rules(
+        monkeypatch, tmp_path, ["CI-001", "HRD-008", "STR-002"], ["CI-001", "HRD-008", "STR-002"]
+    )
+    _init_git_repo(tmp_path)
+    baseline = {"commit": "old", "hash": "OLD", "gaps": ["CI-001"], "rules": ["CI-001", "STR-002"]}
+
+    regressions, new_rule_gaps, count, new_baseline, _error = resume._audit_check(
+        tmp_path, {"checks": {"audit": baseline}}
+    )
+
+    assert regressions == "STR-002"
+    assert new_rule_gaps == "HRD-008"
+    assert count == 3
+    assert new_baseline is not None
+    assert new_baseline["rules"] == ["CI-001", "HRD-008", "STR-002"]
+
+
+def test_audit_check_counts_every_new_gap_as_a_new_rule_gap_when_the_old_rules_are_unknown(
+    monkeypatch, tmp_path
+) -> None:
+    _stub_audit_with_rules(monkeypatch, tmp_path, ["CI-001", "HRD-008"], ["CI-001", "HRD-008"])
+    _init_git_repo(tmp_path)
+    baseline = {"commit": "old", "hash": "OLD", "gaps": ["CI-001"]}
+
+    regressions, new_rule_gaps, *_rest = resume._audit_check(
+        tmp_path, {"checks": {"audit": baseline}}
+    )
+
+    assert regressions == "none"
+    assert new_rule_gaps == "HRD-008"
+
+
+def test_run_prints_no_baseline_then_new_rule_gaps_apart_from_regressions(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    _all_tools_present(monkeypatch)
+    _fake_git_config(monkeypatch, "1+owner@users.noreply.github.com\n")
+    _write_pyproject(tmp_path, 70)
+
+    _stub_audit_with_rules(monkeypatch, tmp_path, ["CI-001"], ["CI-001", "STR-002"])
+    assert resume.run(argparse.Namespace(path=str(tmp_path), json=False)) == 0
+    first = capsys.readouterr().out
+    assert "regressions: no baseline" in first
+    assert "new-rule gaps: none" in first
+
+    _stub_audit_with_rules(
+        monkeypatch, tmp_path, ["CI-001", "HRD-008", "STR-002"], ["CI-001", "HRD-008", "STR-002"]
+    )
+    assert resume.run(argparse.Namespace(path=str(tmp_path), json=False)) == 0
+    second = capsys.readouterr().out
+    assert "regressions: STR-002" in second
+    assert "new-rule gaps: HRD-008" in second
