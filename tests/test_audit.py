@@ -300,12 +300,15 @@ def test_run_prints_a_gap_row_and_returns_one_when_a_default_rule_fails(
 
     captured = capsys.readouterr()
     assert exit_code == 1
-    assert captured.out.strip() == (
-        "STR-001  default  build  pyproject.toml  [project] dependencies is not empty: ['requests']"
-    )
+    assert captured.out.splitlines() == [
+        "Gaps (default rules, build stage)",
+        "  ID       FILE            MESSAGE",
+        "  STR-001  pyproject.toml  [project] dependencies is not empty: ['requests']",
+        "1 gap from 1 rule checked at the build stage",
+    ]
 
 
-def test_run_prints_nothing_and_returns_zero_when_every_rule_passes(
+def test_run_prints_one_summary_line_and_returns_zero_when_every_rule_passes(
     tmp_path, capsys, monkeypatch
 ) -> None:
     stub_rules(monkeypatch, tmp_path, [_rule()])
@@ -315,7 +318,7 @@ def test_run_prints_nothing_and_returns_zero_when_every_rule_passes(
 
     captured = capsys.readouterr()
     assert exit_code == 0
-    assert captured.out == ""
+    assert captured.out == "no gaps: 1 rule checked at the build stage\n"
 
 
 def test_run_json_prints_a_sorted_list_of_gap_objects(tmp_path, capsys, monkeypatch) -> None:
@@ -349,8 +352,9 @@ def test_run_prints_a_failing_recommendation_under_its_own_heading_without_chang
     captured = capsys.readouterr()
     assert exit_code == 0
     lines = captured.out.strip().splitlines()
-    assert lines[0] == "Recommendations"
-    assert lines[1].startswith("DST-777  recommendation")
+    assert lines[0] == "Recommendations (recommendation rules, build stage)"
+    assert lines[2].startswith("  DST-777  pyproject.toml  ")
+    assert lines[-1] == "no gaps: 1 rule checked at the build stage"
 
 
 def test_run_skips_a_rule_whose_when_condition_is_not_met(tmp_path, capsys, monkeypatch) -> None:
@@ -361,7 +365,7 @@ def test_run_skips_a_rule_whose_when_condition_is_not_met(tmp_path, capsys, monk
 
     captured = capsys.readouterr()
     assert exit_code == 0
-    assert captured.out == ""
+    assert captured.out == "no gaps: 0 rules checked at the build stage\n"
 
 
 def test_run_skips_a_finish_stage_rule_while_the_repo_is_still_at_the_build_stage(
@@ -378,7 +382,7 @@ def test_run_skips_a_finish_stage_rule_while_the_repo_is_still_at_the_build_stag
 
     captured = capsys.readouterr()
     assert exit_code == 0
-    assert captured.out == ""
+    assert captured.out == "no gaps: 0 rules checked at the build stage\n"
 
 
 def test_run_evaluates_a_finish_stage_rule_once_the_coverage_floor_reaches_100(
@@ -407,7 +411,7 @@ def test_run_skips_an_api_rule_when_the_api_flag_is_not_given(
 
     captured = capsys.readouterr()
     assert exit_code == 0
-    assert captured.out == ""
+    assert captured.out == "no gaps: 0 rules checked at the build stage\n"
 
 
 def test_run_evaluates_an_api_rule_when_the_api_flag_is_given(
@@ -504,7 +508,10 @@ def test_run_prints_an_unverified_line_in_text_mode(tmp_path, capsys, monkeypatc
 
     captured = capsys.readouterr()
     assert exit_code == 0
-    assert captured.out.strip() == "Unverified: CI-099"
+    assert captured.out.splitlines() == [
+        "Unverified: CI-099",
+        "no gaps: 0 rules checked at the build stage; 1 unverified",
+    ]
 
 
 def test_gaps_never_includes_an_unverified_probes_marker(tmp_path, monkeypatch) -> None:
@@ -1333,12 +1340,81 @@ def test_run_zizmor_returns_none_on_a_timeout(tmp_path, monkeypatch) -> None:
     assert audit._run_zizmor(tmp_path) is None
 
 
-def test_run_says_once_on_stderr_that_a_missing_zizmor_skipped_its_checks(tmp_path, capsys) -> None:
+def test_run_says_once_on_stderr_that_a_missing_zizmor_left_its_part_unchecked(
+    tmp_path, capsys, monkeypatch
+) -> None:
+    monkeypatch.setattr(audit, "_run_zizmor", lambda root: None)
     workflow(tmp_path, "name: ci\npermissions: {}\njobs: {}\n")
     audit.run(argparse.Namespace(path=str(tmp_path), api=False, as_json=False))
     captured = capsys.readouterr()
     assert captured.err.count("zizmor is not installed") == 1
     assert "HRD-006" in captured.err
+
+
+def test_run_with_zizmor_missing_lists_its_rules_as_unverified_never_beside_their_gap(
+    tmp_path, capsys, monkeypatch
+) -> None:
+    monkeypatch.setattr(audit, "_run_zizmor", lambda root: None)
+    # No top-level `permissions: {}`: HRD-001's own part finds a gap without zizmor.
+    workflow(tmp_path, "name: ci\non: push\njobs: {}\n")
+
+    audit.run(argparse.Namespace(path=str(tmp_path), api=False, as_json=False))
+
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
+    assert any(line.startswith("  HRD-001  ") for line in lines)
+    unverified = next(line for line in lines if line.startswith("Unverified: "))
+    unverified_ids = unverified.removeprefix("Unverified: ").split(", ")
+    assert {"HRD-002", "HRD-004", "HRD-005", "HRD-006"} <= set(unverified_ids)
+    assert "HRD-001" not in unverified_ids
+    assert "skipped" not in captured.err
+    assert "HRD-001" not in captured.err
+    assert "the zizmor part of HRD-002" in captured.err
+    assert re.search(r"; \d+ unverified$", lines[-1])
+
+
+def test_run_on_the_minimal_example_ends_with_one_summary_line_and_keeps_its_json(
+    capsys,
+) -> None:
+    example = Path(__file__).resolve().parents[1] / "examples" / "minimal"
+
+    audit.run(argparse.Namespace(path=str(example), api=False, as_json=False))
+    lines = capsys.readouterr().out.splitlines()
+    audit.run(argparse.Namespace(path=str(example), api=False, as_json=True))
+    json_out = capsys.readouterr().out
+
+    assert re.fullmatch(
+        r"(no gaps: \d+ rules|\d+ gaps? from \d+ rules) checked at the build stage(; \d+ unverified)?",
+        lines[-1],
+    )
+    assert sum("checked at the" in line for line in lines) == 1
+    assert json_out == json.dumps(audit.gaps(example), indent=2, sort_keys=True) + "\n"
+
+
+def test_run_with_gaps_prints_a_header_a_total_and_rows_within_80_columns(
+    tmp_path, capsys, monkeypatch
+) -> None:
+    stub_rules(
+        monkeypatch,
+        tmp_path,
+        [
+            _rule(),
+            _rule(id="STR-006", probe="coverage_floor_at_least_seventy"),
+        ],
+    )
+    deps = ", ".join(f'"a-long-dependency-name-{index}"' for index in range(6))
+    write(tmp_path, "pyproject.toml", f"[project]\ndependencies = [{deps}]\n")
+
+    exit_code = audit.run(argparse.Namespace(path=str(tmp_path), as_json=False, api=False))
+
+    lines = capsys.readouterr().out.splitlines()
+    assert exit_code == 1
+    assert lines[0] == "Gaps (default rules, build stage)"
+    assert lines[1].split() == ["ID", "FILE", "MESSAGE"]
+    assert lines[-1] == "2 gaps from 2 rules checked at the build stage"
+    assert all(len(line) <= 80 for line in lines)
+    assert not any("None" in line for line in lines)
+    assert "  STR-006  pyproject.toml  [tool.coverage.report] fail_under is not set, below 70" in lines
 
 
 GOOD_JOB = (
