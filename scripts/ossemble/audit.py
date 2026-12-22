@@ -11,6 +11,7 @@ import json
 import re
 import subprocess
 import sys
+import textwrap
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar, cast
@@ -140,8 +141,11 @@ def _validate_rules(rules: list[dict]) -> None:
 
 def _score(
     root: Path, facts: dict, rules: list[dict], *, use_api: bool
-) -> tuple[list[dict], list[dict], list[str]]:
-    """Evaluate `rules` against `root`/`facts`, returning (gaps, recommendations, unverified).
+) -> tuple[list[dict], list[dict], list[str], list[str]]:
+    """Evaluate `rules` against `root`/`facts`.
+
+    Returns (gaps, recommendations, unverified, checked), where `checked`
+    names the rule ids whose probe ran this run.
 
     `unverified` names the rule ids whose probe could not reach a verdict
     this run, meaning it depends on `--api` data an unauthenticated or
@@ -153,6 +157,7 @@ def _score(
     _validate_rules(rules)
     gaps: list[dict[str, str]] = []
     recommendations: list[dict[str, str]] = []
+    checked: list[str] = []
     for rule in rules:
         check = rule.get("check")
         if check not in ("audit", "api"):
@@ -171,6 +176,7 @@ def _score(
         if probe_name in facts.get("unverified_probes", ()):
             continue
 
+        checked.append(rule["id"])
         try:
             result = probe(root, facts)
         except OSError as exc:
@@ -194,7 +200,7 @@ def _score(
     unverified_ids = sorted(
         rule["id"] for rule in rules if rule.get("probe") in unverified_probe_names
     )
-    return gaps, recommendations, unverified_ids
+    return gaps, recommendations, unverified_ids, checked
 
 
 def gaps(root: Path, *, use_api: bool = False) -> list[dict]:
@@ -202,7 +208,9 @@ def gaps(root: Path, *, use_api: bool = False) -> list[dict]:
     root = Path(root).resolve()
     rules = _load_rules()
     facts = _gather_facts(root, use_api=use_api)
-    gap_rows, _recommendations, _unverified = _score(root, facts, rules, use_api=use_api)
+    gap_rows, _recommendations, _unverified, _checked = _score(
+        root, facts, rules, use_api=use_api
+    )
     return gap_rows
 
 
@@ -224,7 +232,9 @@ def run(args: argparse.Namespace) -> int:
     try:
         rules = _load_rules()
         facts = _gather_facts(root, use_api=args.api)
-        gap_rows, recommendation_rows, unverified_ids = _score(root, facts, rules, use_api=args.api)
+        gap_rows, recommendation_rows, unverified_ids, checked_ids = _score(
+            root, facts, rules, use_api=args.api
+        )
     except FileNotFoundError:
         print(
             "ossemble audit: no rules/rules.json found beside the ossemble script",
@@ -235,16 +245,54 @@ def run(args: argparse.Namespace) -> int:
         print(f"ossemble audit: {exc}", file=sys.stderr)
         return 1
 
-    _print_report(gap_rows, recommendation_rows, unverified_ids, as_json=args.as_json, api=args.api)
-    if "zizmor" in facts and facts["zizmor"] is None:
+    zizmor_ids = _zizmor_unverified_ids(
+        rules, facts, checked_ids, gap_rows + recommendation_rows
+    )
+    if args.as_json:
+        _print_json(gap_rows, unverified_ids, api=args.api)
+    else:
+        _print_report(
+            gap_rows,
+            recommendation_rows,
+            sorted({*unverified_ids, *zizmor_ids}),
+            checked=len(checked_ids),
+            # `_score` checks the build rules at any stage short of finish.
+            stage="finish" if facts["stage"] == "finish" else "build",
+        )
+    if zizmor_ids:
         print(
-            "ossemble audit: zizmor is not installed or gave no JSON, so the checks it feeds"
-            " (HRD-001, HRD-002, HRD-004, HRD-005, HRD-006) were skipped;"
-            " install zizmor to run them",
+            "ossemble audit: zizmor is not installed or gave no JSON, so the zizmor part of "
+            f"{', '.join(zizmor_ids)} was not checked; install zizmor to check it",
             file=sys.stderr,
         )
 
     return 1 if gap_rows else 0
+
+
+def _zizmor_unverified_ids(
+    rules: list[dict], facts: dict, checked_ids: list[str], rows: list[dict]
+) -> list[str]:
+    """The checked rule ids whose zizmor part could not run, less those already a gap."""
+    if "zizmor" not in facts or facts["zizmor"] is not None:
+        return []
+    zizmor_fed = {rule["id"] for rule in rules if rule.get("probe") in _ZIZMOR_PROBES}
+    reported = {row["id"] for row in rows}
+    return sorted(set(checked_ids) & zizmor_fed - reported)
+
+
+def _print_json(gap_rows: list[dict], unverified_ids: list[str], *, api: bool) -> None:
+    """Print `audit`'s gap rows as JSON, in the shape consumers already parse."""
+    # The plain `--json` shape consumers already parse is a bare list and
+    # never changes; `--api --json` nests it so the api-check ids `gh`
+    # could not reach have somewhere to go. A missing zizmor shows on
+    # stderr and in the plain report, never here, so the JSON stays put.
+    if api:
+        print(json.dumps({"gaps": gap_rows, "unverified": unverified_ids}, indent=2, sort_keys=True))
+    else:
+        print(json.dumps(gap_rows, indent=2, sort_keys=True))
+
+_REPORT_WIDTH = 80
+_FILE_COLUMN_MAX = 24
 
 
 def _print_report(
@@ -252,34 +300,62 @@ def _print_report(
     recommendation_rows: list[dict],
     unverified_ids: list[str],
     *,
-    as_json: bool,
-    api: bool,
+    checked: int,
+    stage: str,
 ) -> None:
-    """Print `audit`'s report, as the gap table or, with `as_json`, JSON."""
-    if as_json:
-        # Only `--api` can leave a rule unverified (an `audit`-check rule
-        # always reaches a verdict from the tree alone), so the plain
-        # `--json` shape consumers already parse as a bare list never
-        # changes; `--api --json` nests it so the unverified ids have
-        # somewhere to go.
-        if api:
-            print(
-                json.dumps(
-                    {"gaps": gap_rows, "unverified": unverified_ids}, indent=2, sort_keys=True
-                )
-            )
-        else:
-            print(json.dumps(gap_rows, indent=2, sort_keys=True))
-        return
-
-    for row in gap_rows:
-        print(f"{row['id']}  {row['kind']}  {row['stage']}  {row['file']}  {row['message']}")
-    if recommendation_rows:
-        print("Recommendations")
-        for row in recommendation_rows:
-            print(f"{row['id']}  {row['kind']}  {row['stage']}  {row['file']}  {row['message']}")
+    """Print `audit`'s plain report: grouped tables, unverified ids and one summary line."""
+    _print_table(gap_rows + recommendation_rows)
     if unverified_ids:
-        print(f"Unverified: {', '.join(unverified_ids)}")
+        print(
+            textwrap.fill(
+                f"Unverified: {', '.join(unverified_ids)}",
+                _REPORT_WIDTH,
+                subsequent_indent="  ",
+                break_on_hyphens=False,
+            )
+        )
+    rules_word = "rule" if checked == 1 else "rules"
+    if gap_rows:
+        gaps_word = "gap" if len(gap_rows) == 1 else "gaps"
+        summary = f"{len(gap_rows)} {gaps_word} from {checked} {rules_word}"
+    else:
+        summary = f"no gaps: {checked} {rules_word}"
+    summary += f" checked at the {stage} stage"
+    if unverified_ids:
+        summary += f"; {len(unverified_ids)} unverified"
+    print(summary)
+
+
+def _print_table(rows: list[dict]) -> None:
+    """Print `rows` grouped by kind and stage, aligned, each line within 80 columns."""
+    if not rows:
+        return
+    id_width = max(len("ID"), *(len(row["id"]) for row in rows))
+    file_width = min(_FILE_COLUMN_MAX, max(len("FILE"), *(len(row["file"]) for row in rows)))
+    message_width = max(10, _REPORT_WIDTH - 6 - id_width - file_width)
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for row in rows:
+        groups.setdefault((row["kind"], row["stage"]), []).append(row)
+    for (kind, stage), group in sorted(
+        groups.items(), key=lambda item: (item[0][0] != "default", item[0][1])
+    ):
+        heading = "Gaps" if kind == "default" else "Recommendations"
+        print(f"{heading} ({kind} rules, {stage} stage)")
+        print(f"  {'ID':<{id_width}}  {'FILE':<{file_width}}  MESSAGE")
+        for row in group:
+            file_lines = _wrap(row["file"] or "-", file_width)
+            message_lines = _wrap(row["message"], message_width)
+            for index in range(max(len(file_lines), len(message_lines))):
+                id_cell = row["id"] if index == 0 else ""
+                file_cell = file_lines[index] if index < len(file_lines) else ""
+                message_cell = message_lines[index] if index < len(message_lines) else ""
+                line = f"  {id_cell:<{id_width}}  {file_cell:<{file_width}}  {message_cell}"
+                print(line.rstrip())
+
+
+def _wrap(text: str, width: int) -> list[str]:
+    """`text` cut into lines of at most `width` characters, long words broken."""
+    return textwrap.wrap(text, width, break_long_words=True, break_on_hyphens=False) or [""]
 
 
 # --------------------------------------------------------------------- facts
@@ -632,9 +708,9 @@ def _zizmor_gap(
 ) -> ProbeResult:
     """The first live zizmor finding whose id is in `idents`, as a gap row.
 
-    A missing zizmor leaves nothing to report; `run` says so once. With
-    `job_level` set, a finding counts only when its route runs through
-    `jobs` (True) or does not (False).
+    A missing zizmor leaves nothing to report; `run` lists the rule as
+    unverified. With `job_level` set, a finding counts only when its route
+    runs through `jobs` (True) or does not (False).
     """
     if "zizmor" not in facts:
         facts["zizmor"] = _run_zizmor(root)
@@ -649,6 +725,17 @@ def _zizmor_gap(
         file_ = key.get("given_path") or key.get("verbatim_path", ".github/workflows")
         return (file_, f"zizmor {finding['ident']}: {finding['desc']}")
     return None
+
+
+_ZIZMOR_PROBES = frozenset(
+    {
+        "workflow_top_level_permissions_empty",
+        "job_level_permissions_declared",
+        "checkout_persist_credentials_false",
+        "actions_pinned_to_full_sha_with_version_comment",
+        "no_expression_interpolation_in_run_steps",
+    }
+)
 
 
 def workflow_top_level_permissions_empty(root: Path, facts: dict) -> ProbeResult:
@@ -1246,6 +1333,10 @@ def no_gate_lowering_left_open_at_finish_stage(root: Path, _facts: dict) -> Prob
     return None
 
 
+def _fail_under_text(fail_under: object) -> str:
+    return "is not set" if fail_under is None else f"is {fail_under!r}"
+
+
 def coverage_floor_at_least_seventy(root: Path, facts: dict) -> ProbeResult:
     """Confirm the coverage floor is at least 70 percent."""
     config = _cached(facts, "pyproject", lambda: _load_toml(root / "pyproject.toml"))
@@ -1255,7 +1346,8 @@ def coverage_floor_at_least_seventy(root: Path, facts: dict) -> ProbeResult:
     if not isinstance(fail_under, (int, float)) or fail_under < _BUILD_COVERAGE_FLOOR:
         return (
             "pyproject.toml",
-            f"[tool.coverage.report] fail_under is {fail_under!r}, below {_BUILD_COVERAGE_FLOOR}",
+            f"[tool.coverage.report] fail_under {_fail_under_text(fail_under)},"
+            f" below {_BUILD_COVERAGE_FLOOR}",
         )
     return None
 
@@ -1269,7 +1361,8 @@ def coverage_floor_is_100_line_and_branch(root: Path, facts: dict) -> ProbeResul
     if fail_under != _FINISH_COVERAGE_FLOOR:
         return (
             "pyproject.toml",
-            f"[tool.coverage.report] fail_under is {fail_under!r}, not {_FINISH_COVERAGE_FLOOR}",
+            f"[tool.coverage.report] fail_under {_fail_under_text(fail_under)},"
+            f" not {_FINISH_COVERAGE_FLOOR}",
         )
     if config.get("tool", {}).get("coverage", {}).get("run", {}).get("branch") is not True:
         return ("pyproject.toml", "[tool.coverage.run] branch is not true")
