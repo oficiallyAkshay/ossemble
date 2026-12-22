@@ -45,8 +45,9 @@ def test_the_section_headings_are_the_fixed_five_in_order() -> None:
 
 
 def test_the_comparison_table_puts_ossemble_first_and_uses_no_yes_or_no_cells() -> None:
-    header = next(line for line in README.splitlines() if line.startswith("| | ["))
-    assert header.split("|")[2].strip().startswith("[oficiallyAkshay/ossemble]")
+    header = next(line for line in README.splitlines() if line.startswith("| | "))
+    assert header.split("|")[2].strip() == "ossemble"
+    assert "](" not in header, "full repo links in the header row widen the table past the column"
     rows = [line for line in README.splitlines() if line.startswith("| ") and "|" in line[2:]]
     assert not any(re.search(r"\|\s*(Yes|No)\s*\|", row) for row in rows)
 
