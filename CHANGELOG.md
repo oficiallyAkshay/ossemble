@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `audit`'s plain report now groups rows under a kind and stage heading with an aligned header, keeps every line within 80 columns and ends with one summary line (`no gaps: N rules checked at the build stage`), so a clean pass is visible. With zizmor missing, the rules it feeds go on an `Unverified:` line and stderr names only their zizmor part. An unset coverage floor reads `fail_under is not set`. `--json` output is unchanged.
 - `scaffold` no longer reports drift when only a `uses:` pin and its version comment changed, so `scaffold --set finish` runs after a Dependabot bump; a bumped pin is kept. The boot `.gitignore` now ignores everything in `.ossemble/` except `state.json`.
 - A new repository's README hero is now a screenshot of its site, written by readmerlin; a repository with no site has no hero yet. The build runbook no longer runs figurehead, and a scaffold from a scope holds no figurehead file or step. figurehead is frozen from 2026-12-19: nothing new uses it.
 - New rule DOC-010: a README hero, when present, is the readmerlin site screenshot or an existing figurehead hero with its `.hero.json` spec beside it. A repository with no hero passes. DOC-007 now recommends a hero only for a repository with a site.

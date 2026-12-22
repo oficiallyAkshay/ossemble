@@ -16,9 +16,16 @@ invocation. `ossemble` with no subcommand prints the full help and exits
 | `resume [path] --json` | environment check, stage, regressions, new-rule gaps, next step, from `.ossemble/state.json` and a live audit | the path is not a directory, a required tool is missing, the no-reply git identity is not set (a git command that times out counts as not set, with one stderr line), the state file failed to parse or has the wrong shape, or the live audit failed, with its cause on stderr |
 | `floor [path] --coverage-xml FILE` | raises `fail_under` in `pyproject.toml` to the achieved coverage, rounded down; never lowers it | the path is not a directory, a symlink was refused, or the coverage XML could not be read |
 
-`audit`'s gap table is sorted by rule id, columns separated by two
-spaces: `ID  KIND  STAGE  FILE  MESSAGE`. A `recommendation` rule that is
-missing prints under a second heading, `Recommendations`, and never
-changes the exit code. Only `name`, and `audit --api`, touch the
+`audit`'s plain report groups its rows by kind and stage under a
+heading such as `Gaps (default rules, build stage)`, then an aligned
+`ID  FILE  MESSAGE` header, rows sorted by rule id and wrapped to 80
+columns. A `recommendation` rule that is missing prints under a
+`Recommendations` heading and never changes the exit code. Rule ids no
+probe could settle this run (an `--api` read `gh` could not make, or the
+zizmor part of a rule when zizmor is missing) are listed on an
+`Unverified:` line. The report always ends with one summary line:
+`no gaps: N rules checked at the <stage> stage` or
+`G gaps from N rules checked at the <stage> stage`, plus `; U unverified`
+when any are. `--json` output is unchanged. Only `name`, and `audit --api`, touch the
 network; everything else is offline and deterministic (sorted output,
 no timestamps, no absolute paths).

@@ -1384,7 +1384,8 @@ def test_run_on_the_minimal_example_ends_with_one_summary_line_and_keeps_its_jso
     json_out = capsys.readouterr().out
 
     assert re.fullmatch(
-        r"(no gaps: \d+ rules|\d+ gaps? from \d+ rules) checked at the build stage(; \d+ unverified)?",
+        r"(no gaps: \d+ rules|\d+ gaps? from \d+ rules)"
+        r" checked at the build stage(; \d+ unverified)?",
         lines[-1],
     )
     assert sum("checked at the" in line for line in lines) == 1
@@ -1414,7 +1415,8 @@ def test_run_with_gaps_prints_a_header_a_total_and_rows_within_80_columns(
     assert lines[-1] == "2 gaps from 2 rules checked at the build stage"
     assert all(len(line) <= 80 for line in lines)
     assert not any("None" in line for line in lines)
-    assert "  STR-006  pyproject.toml  [tool.coverage.report] fail_under is not set, below 70" in lines
+    assert any(line.startswith("  STR-006  pyproject.toml  ") for line in lines)
+    assert "fail_under is not set, below 70" in " ".join(line.strip() for line in lines)
 
 
 GOOD_JOB = (
