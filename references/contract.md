@@ -97,4 +97,4 @@ Every role returns plain text in a fixed shape, so the orchestrator reads it wit
 
 ### Builder brief
 
-Every brief carries, in this order: the worktree command, the files to read first, the files the builder owns and must not step outside, the hard rules, the exact verification commands, the commit title and the trailer, the push command with its fallback, the pull request body headings, the auto-merge command, the instruction to rebase when main moves, and the word limit on the report.
+What every builder brief carries, and in what order, is the Builder brief template in [agents.md](agents.md#builder-brief-template).

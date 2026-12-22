@@ -10,16 +10,16 @@ Reference: [CONTRIBUTING.md](CONTRIBUTING.md) holds the commands a
 person runs by hand and how a change lands. The pages below are for an
 agent, or for anyone wiring this repo into CI.
 
-- **CI shape.** Three required jobs, the coverage floor ramp and the
-  audit-deps workflow, in [references/ci-shape.md](references/ci-shape.md).
+- **CI shape.** Four jobs, one required gate (ci), the coverage floor
+  ramp and the audit-deps workflow, in [references/ci-shape.md](references/ci-shape.md).
 - **Pre-commit hooks.** What runs and why two env vars are unset, in
   [references/pre-commit.md](references/pre-commit.md).
 - **Template sets.** Stamping, drift and the manifest fields, in
   [references/templates.md](references/templates.md).
 - **Badge recipes.** Fill-in URLs for coverage and licence badges, in
   [references/badge-recipes.md](references/badge-recipes.md).
-- **Rule schema.** The fields `rules/rules.json` expects, in
-  [references/rule-schema.md](references/rule-schema.md).
+- **Rule schema.** The fields `rules/rules.json` expects, in section 3
+  of [references/contract.md](references/contract.md#3-rules).
 - **State file.** What `.ossemble/state.json` holds and how `resume`
   uses it, in [references/state.md](references/state.md).
 - **Agent roster.** The roles that run ossemble itself (orchestrator,

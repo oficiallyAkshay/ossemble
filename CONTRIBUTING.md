@@ -55,7 +55,7 @@ merge either way.
 ### What to add where
 
 - **A new rule.** Add an object to `rules/rules.json` (see the schema
-  in [references/rule-schema.md](references/rule-schema.md)) and, if it
+  in section 3 of [references/contract.md](references/contract.md#3-rules)) and, if it
   is machine-checkable, a matching probe function in
   `scripts/ossemble/audit.py`.
 - **A new template.** Add the file under `templates/`, then an entry in
