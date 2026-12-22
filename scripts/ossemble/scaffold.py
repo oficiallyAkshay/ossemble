@@ -23,7 +23,17 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
     """Register the `scaffold` subcommand and wire it to `run`."""
     parser = subparsers.add_parser("scaffold", help="stamp a template set into a repo")
     parser.add_argument("path", nargs="?", default=".", help="target repo root")
-    parser.add_argument("--set", dest="set_name", required=True, help="template set to stamp")
+    set_names = _set_names()
+    parser.add_argument(
+        "--set",
+        dest="set_name",
+        required=True,
+        choices=set_names,
+        metavar="SET",
+        help=f"template set to stamp, one of: {', '.join(set_names)}"
+        if set_names
+        else "template set to stamp",
+    )
     parser.add_argument(
         "--var",
         dest="variables",
@@ -50,6 +60,14 @@ def _load_manifest() -> list[dict]:
     except json.JSONDecodeError as error:
         raise ScaffoldError(f"manifest is not valid json: {error}") from error
     return manifest
+
+
+def _set_names() -> list[str] | None:
+    """List the set names in the manifest, or None when it cannot be read (run() then says why)."""
+    try:
+        return sorted({entry["set"] for entry in _load_manifest()})
+    except ScaffoldError:
+        return None
 
 
 def _parse_variables(raw_variables: list[str]) -> dict[str, str]:
