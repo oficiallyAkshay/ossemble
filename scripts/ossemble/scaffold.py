@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -13,6 +14,10 @@ if TYPE_CHECKING:
 
 _TEMPLATES_ROOT = Path(__file__).resolve().parents[2] / "templates"
 _MANIFEST_PATH = _TEMPLATES_ROOT / "manifest.json"
+
+# A Dependabot bump moves an action's commit SHA and its version comment in
+# the live file only, so the drift check reads that pair as one placeholder.
+_USES_PIN = re.compile(r"(uses:\s*\S+@)[0-9a-f]{40}(?:[ \t]+#[ \t]*\S+)?")
 
 
 class ScaffoldError(Exception):
@@ -152,6 +157,8 @@ def _plan_one(root: Path, dest: str, content: str, known_contents: list[str]) ->
     Returns "unchanged", "create", "update" or "drift". "update" only
     happens when the file on disk equals a content this manifest is known to
     have stamped before; anything else on disk is drift, refused untouched.
+    A `uses:` pin is compared as a placeholder, so a bumped pin is no drift,
+    and a file that differs from content only in its pins keeps them.
     """
     if _is_symlink_in_path(root, dest):
         raise ScaffoldError(f"refuses to write through a symlink: {dest}")
@@ -162,11 +169,17 @@ def _plan_one(root: Path, dest: str, content: str, known_contents: list[str]) ->
         current_text = full_dest.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         raise ScaffoldError(f"cannot read {dest}: {error}") from error
-    if current_text == content:
+    current = _without_uses_pins(current_text)
+    if current == _without_uses_pins(content):
         return "unchanged"
-    if current_text in known_contents:
+    if current in (_without_uses_pins(known) for known in known_contents):
         return "update"
     return "drift"
+
+
+def _without_uses_pins(text: str) -> str:
+    """Replace every `uses:` commit SHA, with its version comment, by one placeholder."""
+    return _USES_PIN.sub(r"\1<pin>", text)
 
 
 def _scaffold(args: argparse.Namespace) -> int:
