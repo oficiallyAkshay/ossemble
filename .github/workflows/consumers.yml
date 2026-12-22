@@ -17,6 +17,8 @@ on:
       - scripts/ossemble/**
       - tests/eval/**
       - .github/workflows/consumers.yml
+      # The zizmor pin lives here, and a new zizmor can move the rows.
+      - .pre-commit-config.yaml
   workflow_dispatch:
 
 permissions: {}
@@ -38,8 +40,12 @@ jobs:
       # The script is standard library only and clones its own fixtures;
       # the runner's own python3 (3.12+) is enough, no uv sync. Five of the
       # workflow checks read zizmor's JSON, so zizmor is installed at the
-      # version the pre-commit configs pin; without it those rows vanish.
+      # version .pre-commit-config.yaml pins, read from that file; without
+      # it those rows vanish.
       - name: install zizmor
-        run: pipx install zizmor==1.31.1
+        run: |
+          version="$(sed -n '/zizmor-pre-commit$/{n;s/^ *rev: v//p;}' .pre-commit-config.yaml)"
+          test -n "$version"
+          pipx install "zizmor==$version"
       - name: audit the pinned community repos
         run: python3 tests/eval/consumers.py

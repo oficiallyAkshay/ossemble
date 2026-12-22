@@ -27,3 +27,15 @@ updates:
     groups:
       dev:
         patterns: ["*"]
+
+  # The hook revs in .pre-commit-config.yaml; local hooks have none.
+  - package-ecosystem: "pre-commit"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    # A week to let a bad release surface before it reaches this repository.
+    cooldown:
+      default-days: 7
+    groups:
+      hooks:
+        patterns: ["*"]

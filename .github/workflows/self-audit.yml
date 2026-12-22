@@ -30,10 +30,14 @@ jobs:
       # The script is standard library only, so the runner's own python3
       # is enough; no uv, no sync. Five of the workflow checks (HRD-001,
       # HRD-002, HRD-004, HRD-005, HRD-006) read zizmor's JSON, so zizmor is
-      # installed at the version the pre-commit config pins; without it the
-      # audit skips those checks.
+      # installed at the version the pre-commit config pins, read from that
+      # file so Dependabot's one bump there moves it; without it the audit
+      # skips those checks.
       - name: install zizmor
-        run: pipx install zizmor==1.31.1
+        run: |
+          version="$(sed -n '/zizmor-pre-commit$/{n;s/^ *rev: v//p;}' .pre-commit-config.yaml)"
+          test -n "$version"
+          pipx install "zizmor==$version"
       # Only `audit`: `resume` also checks the developer's environment (uv,
       # a no-reply identity), which a runner does not have and should not.
       - name: audit this repo against its own rules
