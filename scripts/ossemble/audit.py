@@ -14,6 +14,7 @@ import sys
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar, cast
+from urllib.parse import unquote
 
 if TYPE_CHECKING:
     import argparse
@@ -1001,7 +1002,6 @@ def readme_headings_are_only_the_fixed_set(root: Path, _facts: dict) -> ProbeRes
     return None
 
 
-_SCREENSHOT_HERO_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 _HERO_IMAGE_SOURCE = re.compile(r"""<img\b[^>]*\bsrc=["']([^"']+)["']|!\[[^\]]*\]\(([^)\s]+)""")
 
 
@@ -1012,8 +1012,10 @@ def readme_hero_is_a_site_screenshot_or_an_existing_spec_hero(
 
     A readmerlin hero is a screenshot of the repo's site: a local PNG, JPEG
     or WebP. An existing spec hero is an SVG with its `.hero.json`
-    spec beside it. A README with no local image before its first section
-    heading has no hero yet and passes; remote images there are badges.
+    spec beside it. Any other local image there (a logo SVG) is no hero,
+    and a README with no hero passes; remote images there are badges. A
+    path starting with `/` is read from the repo root, and `%20`-style
+    escapes are decoded, as GitHub renders them.
     """
     text = _read_text(root / "README.md")
     if text is None:
@@ -1025,17 +1027,9 @@ def readme_hero_is_a_site_screenshot_or_an_existing_spec_hero(
         source = (match.group(1) or match.group(2)).split("#")[0].split("?")[0]
         if re.match(r"^(?:[a-z]+:)?//", source, re.IGNORECASE):
             continue
-        path = (root / source).resolve()
+        path = (root / unquote(source).lstrip("/")).resolve()
         if not path.is_relative_to(resolved_root) or not path.is_file():
             return ("README.md", f"hero image {source!r} is not a file in the repo")
-        if path.suffix.lower() in _SCREENSHOT_HERO_SUFFIXES:
-            continue
-        if path.suffix.lower() == ".svg" and path.with_name(f"{path.stem}.hero.json").is_file():
-            continue
-        return (
-            "README.md",
-            f"hero image {source!r} is neither a site screenshot nor an SVG with a spec beside it",
-        )
     return None
 
 
