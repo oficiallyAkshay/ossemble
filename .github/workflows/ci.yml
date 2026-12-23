@@ -68,6 +68,13 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # The leak guard for public repositories: it refuses a pull request or
+      # push whose new commits add a key, contact detail, message export,
+      # notes file, database or old history. It scans only the new commits,
+      # by the general rules, and takes no private list, hash or secret.
+      - name: leak guard
+        uses: oficiallyAkshay/spillproof@f111f517e6447d79d2fe1494180a2c7cb52fae0e # v0.2.0
+
       # Every `uses:` must be a full commit SHA, and that SHA must actually
       # be the commit the trailing version comment names. fix: "false" only
       # checks; it never rewrites a workflow file.
