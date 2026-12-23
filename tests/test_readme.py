@@ -60,9 +60,20 @@ def test_the_readme_has_no_code_fence_shell_snippet_em_dash_or_forbidden_heading
         assert f"## {heading}" not in README
 
 
+def hero_font_sizes(svg: str) -> list[float]:
+    # Reads font-size set as an attribute, in a style attribute and in a <style> block.
+    return [float(size) for size in re.findall(r"font-size\s*[:=]\s*[\"']?([0-9.]+)", svg)]
+
+
 def test_the_hero_text_is_18_or_larger() -> None:
     # 18 is the smallest size that renders at or above 12 px in the README column.
     hero = (REPO_ROOT / "assets" / "readme" / "hero.svg").read_text(encoding="utf-8")
-    sizes = [float(size) for size in re.findall(r'font-size="([0-9.]+)"', hero)]
+    sizes = hero_font_sizes(hero)
     assert sizes
     assert min(sizes) >= 18
+
+
+def test_the_hero_size_reader_sees_sizes_in_attributes_style_attributes_and_style_blocks() -> None:
+    assert hero_font_sizes('<text font-size="17">a</text>') == [17.0]
+    assert hero_font_sizes('<text style="fill: red; font-size: 16px">a</text>') == [16.0]
+    assert hero_font_sizes("<style>.note { font-size:15px; }</style>") == [15.0]
