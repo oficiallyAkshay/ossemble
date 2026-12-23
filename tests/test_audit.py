@@ -2518,6 +2518,25 @@ def test_readme_security_section_is_never_only_fails_a_never_lead_in_with_no_lis
     assert audit.readme_security_section_is_never_only(tmp_path, facts()) is not None
 
 
+def test_readme_security_section_is_never_only_fails_a_paragraph_between_the_lead_in_and_the_list(
+    tmp_path,
+) -> None:
+    write(
+        tmp_path,
+        "README.md",
+        "## Security and limits\n\nThe tool never:\n\nIt also publishes packages.\n\n- sends telemetry\n",
+    )
+    assert audit.readme_security_section_is_never_only(tmp_path, facts()) is not None
+
+
+def test_readme_security_section_is_never_only_fails_a_thematic_break_after_the_lead_in(
+    tmp_path,
+) -> None:
+    for rule in ("- - -", "* * *", "-  -  -"):
+        write(tmp_path, "README.md", f"## Security and limits\n\nThe tool never:\n\n{rule}\n")
+        assert audit.readme_security_section_is_never_only(tmp_path, facts()) is not None
+
+
 def test_readme_security_section_is_never_only_passes_the_repo_readme() -> None:
     root = Path(__file__).resolve().parents[1]
     assert audit.readme_security_section_is_never_only(root, facts()) is None

@@ -1168,9 +1168,13 @@ def readme_security_section_is_never_only(root: Path, _facts: dict) -> ProbeResu
             "README.md",
             "the Security and limits section has a checked (✅) item; it must be never-only",
         )
-    # A list after a "never:" lead-in says never once, so its items need no ❌ each.
-    lead_in = re.search(r"\bnever:", body, re.IGNORECASE)
-    listed = lead_in and re.search(r"^\s*(?:[-*+]|\d+\.)\s+\S", body[lead_in.end() :], re.MULTILINE)
+    # A list right after a "never:" lead-in says never once, so its items need no ❌ each.
+    # A thematic break ("- - -", "* * *") is no list item.
+    listed = re.search(
+        r"\bnever:\s*^[ \t]*(?:[-*+]|\d+\.)[ \t]+(?![-*+ \t]*$)\S",
+        body,
+        re.IGNORECASE | re.MULTILINE,
+    )
     if "❌" not in body and not listed:
         return (
             "README.md",
