@@ -2524,7 +2524,8 @@ def test_readme_security_section_is_never_only_fails_a_paragraph_between_the_lea
     write(
         tmp_path,
         "README.md",
-        "## Security and limits\n\nThe tool never:\n\nIt also publishes packages.\n\n- sends telemetry\n",
+        "## Security and limits\n\nThe tool never:\n\n"
+        "It also publishes packages.\n\n- sends telemetry\n",
     )
     assert audit.readme_security_section_is_never_only(tmp_path, facts()) is not None
 
