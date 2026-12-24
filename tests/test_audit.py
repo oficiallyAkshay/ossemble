@@ -2806,12 +2806,12 @@ def test_commit_identity_is_noreply_passes_for_an_author_under_a_reserved_domain
 
 
 def test_commit_identity_is_noreply_fails_for_a_real_domain_that_reads_noreply(tmp_path) -> None:
-    init_git_repo(tmp_path, author_email="noreply@gmail.com")
+    init_git_repo(tmp_path, author_email="noreply@example.com")
     assert audit.commit_identity_is_noreply(tmp_path, facts()) is not None
 
 
 def test_audit_reports_a_gap_for_a_company_domain_noreply_author(tmp_path) -> None:
-    init_git_repo(tmp_path, author_email="noreply@mycompany.com")
+    init_git_repo(tmp_path, author_email="noreply@example.net")
 
     assert "PRV-001" in [row["id"] for row in audit.gaps(tmp_path)]
 
@@ -3864,7 +3864,7 @@ def test_commit_identity_is_noreply_never_lets_git_read_noreply_since_as_an_opti
 
 
 def test_prv_001_row_for_a_personal_email_that_contains_the_word_noreply(tmp_path) -> None:
-    init_git_repo(tmp_path, author_email="jane.noreply@gmail.com")
+    init_git_repo(tmp_path, author_email="person.noreply@example.com")
 
     assert "PRV-001" in [row["id"] for row in audit.gaps(tmp_path)]
 
