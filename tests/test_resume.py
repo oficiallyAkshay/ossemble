@@ -172,7 +172,7 @@ def test_is_noreply_email_accepts_an_address_under_a_reserved_top_level_domain(e
 @pytest.mark.parametrize(
     "email",
     [
-        "noreply@gmail.com",
+        "noreply@example.com",
 [removed]
         "person@example.com",
 [removed]
