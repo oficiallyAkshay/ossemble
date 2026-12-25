@@ -753,12 +753,24 @@ class TestRealTemplatesMatchThisRepo:
             text = pattern.sub(placeholder, text)
         return text
 
+    # This repository's own ci.yml carries one extra block, the self-audit
+    # steps, which no stamped repository has (they lack scripts/ossemble).
+    # Its markers let the drift check set it aside; any other edit still drifts.
+    @staticmethod
+    def _without_self_audit(text: str) -> str:
+        return re.sub(
+            r"      # self-audit:begin.*?      # self-audit:end\n\n", "", text, flags=re.DOTALL
+        )
+
     def _drifted(self, stamped_root: Path, live_root: Path) -> list[str]:
+        def read(root: Path, dest: str) -> str:
+            text = (root / dest).read_text(encoding="utf-8")
+            return self._without_pins(self._without_self_audit(text))
+
         return [
             dest
             for dest in self.BOOT_ONLY_DESTS + self.FINISH_REPLACED_DESTS
-            if self._without_pins((stamped_root / dest).read_text(encoding="utf-8"))
-            != self._without_pins((live_root / dest).read_text(encoding="utf-8"))
+            if read(stamped_root, dest) != read(live_root, dest)
         ]
 
     def _stamp_this_repos_stage(self, root: Path) -> None:
@@ -898,7 +910,7 @@ class TestFinishGateShape:
     @pytest.mark.parametrize(
         ("path", "job", "runs"),
         [
-            (".github/workflows/self-audit.yml", "audit", "python3 scripts/ossemble audit"),
+            (".github/workflows/ci.yml", "scans", "python3 scripts/ossemble audit"),
             (".github/workflows/consumers.yml", "consumers", "python3 tests/eval/consumers.py"),
         ],
     )
@@ -922,6 +934,13 @@ class TestFinishGateShape:
 
         assert shell.stdout == pin.group(1)
         assert steps.index('pipx install "zizmor==$version"') < steps.index(runs)
+
+    def test_the_self_audit_runs_inside_ci_and_has_no_workflow_of_its_own(self) -> None:
+        assert not (REPO_ROOT / ".github/workflows/self-audit.yml").exists()
+        ci = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        gate = _jobs(ci)["ci"]
+        assert "scans" in gate.split("needs:", 1)[1].split("\n", 1)[0]
+        assert "python3 scripts/ossemble audit" in _jobs(ci)["scans"]
 
     def test_the_zizmor_version_lives_only_in_the_pre_commit_config(self) -> None:
         workflows = (REPO_ROOT / ".github/workflows").glob("*.yml")
