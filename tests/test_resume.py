@@ -1027,7 +1027,9 @@ def test_run_prints_no_baseline_then_new_rule_gaps_apart_from_regressions(
 def test_baseline_without_zizmor_holds_no_zizmor_rule(monkeypatch, tmp_path) -> None:
     _stub_audit_with_rules(monkeypatch, tmp_path, ["CI-001"], ["CI-001", "HRD-008"])
     _init_git_repo(tmp_path)
-    _set_module_attr(audit_stub := sys.modules["audit"], "zizmor_missing_rule_ids", lambda p: ["HRD-008"])
+    _set_module_attr(
+        audit_stub := sys.modules["audit"], "zizmor_missing_rule_ids", lambda p: ["HRD-008"]
+    )
 
     _r, _n, _count, new_baseline, _error = resume._audit_check(tmp_path, {})
 
