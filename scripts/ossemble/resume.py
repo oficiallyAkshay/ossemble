@@ -238,8 +238,7 @@ def _audit_check(path: Path, state: dict) -> tuple[str, str, int, dict | None, s
     rules_hash, rule_ids = _rules_fingerprint(audit_module)
     # Rules zizmor feeds were not scored when zizmor is missing: keep them out
     # of the baseline so a later run with zizmor lists them as new-rule gaps.
-    missing_probe = getattr(audit_module, "zizmor_missing_rule_ids", None)
-    skipped = set(missing_probe(path)) if missing_probe else set()
+    skipped = set(audit_module.zizmor_missing_rule_ids(path))
     rule_ids = [rule_id for rule_id in rule_ids if rule_id not in skipped]
     commit = _head_commit(path)
     if commit is None:
