@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import subprocess
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from scripts.ossemble import audit
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.fixture(autouse=True)
@@ -31,7 +34,7 @@ def make_test_repo(
     name: str | None = None,
     commit: bool = False,
 ) -> None:
-    """The one place a test builds a git repository: init, optional origin, identity and README commit."""
+    """The one place a test builds a git repository: init, origin, identity, README commit."""
     git = ["git", "-C", str(root)]
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     if remote is not None:

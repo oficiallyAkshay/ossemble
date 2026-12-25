@@ -42,9 +42,7 @@ def _write_pyproject(tmp_path, fail_under) -> None:
 
 
 def _init_git_repo(tmp_path, *, commit: bool = True) -> None:
-    make_test_repo(
-        tmp_path, email="1+owner@users.noreply.github.com", name="owner", commit=commit
-    )
+    make_test_repo(tmp_path, email="1+owner@users.noreply.github.com", name="owner", commit=commit)
 
 
 def _stub_audit(monkeypatch, tmp_path, gap_ids: list[str]) -> None:
