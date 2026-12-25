@@ -58,9 +58,12 @@ def stub_rules(monkeypatch, tmp_path: Path, rules: list[dict]) -> Path:
 
 
 def init_git_repo(
-    root: Path, author_email: str = "154273+octocat@users.noreply.github.com"
+    root: Path,
+    author_email: str = "154273+octocat@users.noreply.github.com",
+    *,
+    remote: str | None = None,
 ) -> None:
-    make_test_repo(root, email=author_email, name="octocat", commit=True)
+    make_test_repo(root, remote=remote, email=author_email, name="octocat", commit=True)
 
 
 # --------------------------------------------------------- add_parser / run
@@ -587,12 +590,7 @@ def test_run_with_api_lists_every_api_rule_as_unverified_when_the_github_read_fa
     tmp_path, capsys, monkeypatch, error
 ) -> None:
     """A failed or slow GitHub read never turns an unread setting into a gap."""
-    init_git_repo(tmp_path)
-    subprocess.run(
-        ["git", "remote", "add", "origin", "https://github.com/an-owner/a-repo.git"],
-        cwd=tmp_path,
-        check=True,
-    )
+    init_git_repo(tmp_path, remote="https://github.com/an-owner/a-repo.git")
 
     def fake_gh_api(path):
         raise error
@@ -610,12 +608,7 @@ def test_run_with_api_lists_every_api_rule_as_unverified_when_the_github_read_fa
 def test_run_with_api_keeps_a_ruleset_that_was_read_but_is_absent_as_a_gap(
     tmp_path, capsys, monkeypatch
 ) -> None:
-    init_git_repo(tmp_path)
-    subprocess.run(
-        ["git", "remote", "add", "origin", "https://github.com/an-owner/a-repo.git"],
-        cwd=tmp_path,
-        check=True,
-    )
+    init_git_repo(tmp_path, remote="https://github.com/an-owner/a-repo.git")
 
     def fake_gh_api(path):
         if path == "repos/an-owner/a-repo":
@@ -3426,9 +3419,7 @@ _API_RULE_IDS = [
 def test_run_with_api_lists_every_settings_and_ruleset_rule_unverified_without_a_readable_origin(
     tmp_path, capsys, monkeypatch, origin
 ) -> None:
-    init_git_repo(tmp_path)
-    if origin is not None:
-        subprocess.run(["git", "remote", "add", "origin", origin], cwd=tmp_path, check=True)
+    init_git_repo(tmp_path, remote=origin)
 
     def no_gh(path):
         raise AssertionError(f"gh api {path} was called")
@@ -3870,9 +3861,29 @@ def test_print_report_starts_every_message_at_the_same_column(capsys) -> None:
 def test_zizmor_missing_rule_ids_is_empty_when_zizmor_runs_and_lists_ids_when_missing(
     tmp_path, monkeypatch
 ) -> None:
+    (tmp_path / ".github" / "workflows").mkdir(parents=True)
     monkeypatch.setattr(audit, "_run_zizmor", lambda root: [])
     assert audit.zizmor_missing_rule_ids(tmp_path) == []
     monkeypatch.setattr(audit, "_run_zizmor", lambda root: None)
     ids = audit.zizmor_missing_rule_ids(tmp_path)
     assert ids == sorted(ids)
     assert ids
+
+
+def test_zizmor_missing_rule_ids_is_empty_without_a_workflows_folder(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(audit, "_run_zizmor", lambda root: None)
+    assert audit.zizmor_missing_rule_ids(tmp_path) == []
+
+
+def test_gaps_and_zizmor_missing_runs_zizmor_once(tmp_path, monkeypatch) -> None:
+    (tmp_path / ".github" / "workflows").mkdir(parents=True)
+    calls: list[Path] = []
+
+    def fake_zizmor(root):
+        calls.append(root)
+
+    monkeypatch.setattr(audit, "_run_zizmor", fake_zizmor)
+    rows, missing = audit.gaps_and_zizmor_missing(tmp_path)
+    assert len(calls) == 1
+    assert missing
+    assert isinstance(rows, list)

@@ -505,6 +505,55 @@ def test_drift_reads_pinned_version_as_placeholder(custom_templates, tmp_path) -
     assert (tmp_path / "p.toml").read_text(encoding="utf-8") == bumped
 
 
+@pytest.mark.parametrize(
+    ("template_rev", "bumped_rev"),
+    [
+        ('"v1.2.3"', '"v1.4.0"'),
+        ("'1.2.3'", "'1.4.0'"),
+        ("v1.2.3", "a1" * 20 + "  # frozen: v1.4.0"),
+    ],
+)
+def test_drift_reads_quoted_and_frozen_rev_as_placeholder(
+    custom_templates, tmp_path, template_rev, bumped_rev
+) -> None:
+    bumped = f'dev = ["pytest==9.3.1"]\nrev: {bumped_rev}\n'
+    (custom_templates / "p.toml").write_text(
+        f'dev = ["pytest==9.2.0"]\nrev: {template_rev}\n', encoding="utf-8"
+    )
+    _write_manifest(
+        custom_templates,
+        [{"src": "p.toml", "dest": "p.toml", "set": "boot", "vars": [], "rules": []}],
+    )
+    (tmp_path / "p.toml").write_text(bumped, encoding="utf-8")
+
+    assert scaffold.run(_make_args(path=str(tmp_path), set_name="boot")) == 0
+    assert (tmp_path / "p.toml").read_text(encoding="utf-8") == bumped
+
+
+@pytest.mark.parametrize(
+    "edited",
+    [
+        'dev = ["pytest==9.3.1", "extra"]\nrev: v1.4.0\n',
+        'dev = ["pytest==9.3.1"]\nrev: v1.4.0\nx\n',
+    ],
+)
+def test_drift_still_fires_on_a_non_pin_edit_next_to_a_pin(
+    custom_templates, tmp_path, edited, capsys
+) -> None:
+    (custom_templates / "p.toml").write_text(
+        'dev = ["pytest==9.2.0"]\nrev: v1.2.3\n', encoding="utf-8"
+    )
+    _write_manifest(
+        custom_templates,
+        [{"src": "p.toml", "dest": "p.toml", "set": "boot", "vars": [], "rules": []}],
+    )
+    (tmp_path / "p.toml").write_text(edited, encoding="utf-8")
+
+    assert scaffold.run(_make_args(path=str(tmp_path), set_name="boot")) == 1
+    assert capsys.readouterr().err == "drift: p.toml\n"
+    assert (tmp_path / "p.toml").read_text(encoding="utf-8") == edited
+
+
 def test_the_boot_gitignore_tracks_the_state_file_and_ignores_the_rest_of_its_folder(
     tmp_path,
 ) -> None:
