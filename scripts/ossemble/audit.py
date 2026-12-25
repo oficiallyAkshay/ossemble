@@ -214,6 +214,13 @@ def gaps(root: Path, *, use_api: bool = False) -> list[dict]:
     return gap_rows
 
 
+def zizmor_missing_rule_ids(root: Path) -> list[str]:
+    """The ids of the rules zizmor feeds when zizmor is missing or gives no JSON, else []."""
+    if _run_zizmor(Path(root).resolve()) is not None:
+        return []
+    return sorted(str(rule["id"]) for rule in _load_rules() if rule.get("probe") in _ZIZMOR_PROBES)
+
+
 def run(args: argparse.Namespace) -> int:
     """Audit `args.path` and print the gap table (and, with a `--json` twin, JSON)."""
     root = Path(args.path)
