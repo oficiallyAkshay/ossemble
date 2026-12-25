@@ -20,7 +20,12 @@ _MANIFEST_PATH = _TEMPLATES_ROOT / "manifest.json"
 _USES_PIN = re.compile(r"(uses:\s*\S+@)[0-9a-f]{40}(?:[ \t]+#[ \t]*\S+)?")
 # Dependabot also bumps a dependency pinned with `==` and a pre-commit hook's
 # `rev:`, so the drift check reads each version as a placeholder too.
-_VERSION_PIN = re.compile(r"(==|\brev:[ \t]*)v?\d+(?:\.\d+)+(?:[A-Za-z0-9.+-]*)")
+# It reads a quoted value and the `rev: <sha>  # frozen: vX` form that
+# `pre-commit autoupdate --freeze` writes.
+_VERSION_PIN = re.compile(
+    r"(==|\brev:[ \t]*[\"']?)"
+    r"(?:v?\d+(?:\.\d+)+[A-Za-z0-9.+-]*|[0-9a-f]{40}(?:[ \t]+#[ \t]*frozen:[ \t]*\S+)?)"
+)
 
 
 class ScaffoldError(Exception):

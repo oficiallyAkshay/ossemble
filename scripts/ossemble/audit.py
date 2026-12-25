@@ -207,18 +207,34 @@ def _score(
 
 def gaps(root: Path, *, use_api: bool = False) -> list[dict]:
     """Score `root` against ossemble's own rules.json and return the sorted gap rows."""
+    return gaps_and_zizmor_missing(root, use_api=use_api)[0]
+
+
+def gaps_and_zizmor_missing(root: Path, *, use_api: bool = False) -> tuple[list[dict], list[str]]:
+    """The gap rows and the ids of rules zizmor feeds but could not check, from one zizmor run.
+
+    The second list is empty when zizmor ran, and also when the repository
+    has no `.github/workflows` folder, since there is then nothing to check.
+    """
     root = Path(root).resolve()
     rules = _load_rules()
     facts = _gather_facts(root, use_api=use_api)
     gap_rows, _recommendations, _unverified, _checked = _score(root, facts, rules, use_api=use_api)
-    return gap_rows
+    if not (root / ".github" / "workflows").is_dir():
+        return gap_rows, []
+    if "zizmor" not in facts:  # no probe needed zizmor, so it has not run yet
+        facts["zizmor"] = _run_zizmor(root)
+    return gap_rows, sorted(_zizmor_fed_ids(rules)) if facts["zizmor"] is None else []
 
 
 def zizmor_missing_rule_ids(root: Path) -> list[str]:
     """The ids of the rules zizmor feeds when zizmor is missing or gives no JSON, else []."""
-    if _run_zizmor(Path(root).resolve()) is not None:
-        return []
-    return sorted(str(rule["id"]) for rule in _load_rules() if rule.get("probe") in _ZIZMOR_PROBES)
+    return gaps_and_zizmor_missing(root)[1]
+
+
+def _zizmor_fed_ids(rules: list[dict]) -> set[str]:
+    """The ids of the rules whose probe reads zizmor."""
+    return {str(rule["id"]) for rule in rules if rule.get("probe") in _ZIZMOR_PROBES}
 
 
 def run(args: argparse.Namespace) -> int:
@@ -284,7 +300,7 @@ def _zizmor_unverified_ids(
     """The checked rule ids whose zizmor part could not run, less those already a gap."""
     if "zizmor" not in facts or facts["zizmor"] is not None:
         return []
-    zizmor_fed = {rule["id"] for rule in rules if rule.get("probe") in _ZIZMOR_PROBES}
+    zizmor_fed = _zizmor_fed_ids(rules)
     reported = {row["id"] for row in rows}
     return sorted(set(checked_ids) & zizmor_fed - reported)
 

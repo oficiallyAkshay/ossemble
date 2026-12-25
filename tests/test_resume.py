@@ -51,10 +51,11 @@ def _stub_audit(monkeypatch, tmp_path, gap_ids: list[str]) -> None:
     rules_file.write_text("[]\n", encoding="utf-8")
     stub = types.ModuleType("audit")
     _set_module_attr(
-        stub, "gaps", lambda path, use_api=False: [{"id": gap_id} for gap_id in gap_ids]
+        stub,
+        "gaps_and_zizmor_missing",
+        lambda path, use_api=False: ([{"id": gap_id} for gap_id in gap_ids], []),
     )
     _set_module_attr(stub, "rules_path", lambda: rules_file)
-    _set_module_attr(stub, "zizmor_missing_rule_ids", lambda path: [])
     monkeypatch.setitem(sys.modules, "audit", stub)
 
 
@@ -318,14 +319,16 @@ def test_audit_check_fails_and_names_the_cause_when_gaps_is_missing(monkeypatch,
         "none",
         0,
         None,
-        "audit failed: module 'audit' has no attribute 'gaps'",
+        "audit failed: module 'audit' has no attribute 'gaps_and_zizmor_missing'",
     )
 
 
 def test_audit_check_fails_and_names_the_cause_when_gaps_raises(monkeypatch, tmp_path) -> None:
     stub = types.ModuleType("audit")
     _set_module_attr(
-        stub, "gaps", lambda path, use_api=False: (_ for _ in ()).throw(RuntimeError("broken"))
+        stub,
+        "gaps_and_zizmor_missing",
+        lambda path, use_api=False: (_ for _ in ()).throw(RuntimeError("broken")),
     )
     monkeypatch.setitem(sys.modules, "audit", stub)
     assert resume._audit_check(tmp_path, {}) == (
@@ -1029,7 +1032,9 @@ def test_baseline_without_zizmor_holds_no_zizmor_rule(monkeypatch, tmp_path) -> 
     _stub_audit_with_rules(monkeypatch, tmp_path, ["CI-001"], ["CI-001", "HRD-008"])
     _init_git_repo(tmp_path)
     _set_module_attr(
-        audit_stub := sys.modules["audit"], "zizmor_missing_rule_ids", lambda p: ["HRD-008"]
+        audit_stub := sys.modules["audit"],
+        "gaps_and_zizmor_missing",
+        lambda p, use_api=False: ([{"id": "CI-001"}], ["HRD-008"]),
     )
 
     _r, _n, _count, new_baseline, _error = resume._audit_check(tmp_path, {})
@@ -1039,9 +1044,10 @@ def test_baseline_without_zizmor_holds_no_zizmor_rule(monkeypatch, tmp_path) -> 
     assert audit_stub is sys.modules["audit"]
 
     # A later run with zizmor lists the rule's gap apart, not as a regression.
-    _set_module_attr(audit_stub, "zizmor_missing_rule_ids", lambda p: [])
     _set_module_attr(
-        audit_stub, "gaps", lambda path, use_api=False: [{"id": "CI-001"}, {"id": "HRD-008"}]
+        audit_stub,
+        "gaps_and_zizmor_missing",
+        lambda path, use_api=False: ([{"id": "CI-001"}, {"id": "HRD-008"}], []),
     )
     regressions, new_rule_gaps, *_rest = resume._audit_check(
         tmp_path, {"checks": {"audit": new_baseline}}
