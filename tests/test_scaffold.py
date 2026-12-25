@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from scripts.ossemble import floor, scaffold
+from tests.conftest import make_test_repo
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -509,7 +510,7 @@ def test_the_boot_gitignore_tracks_the_state_file_and_ignores_the_rest_of_its_fo
 ) -> None:
     boot = _make_args(path=str(tmp_path), set_name="boot", variables=["NAME=widget"])
     assert scaffold.run(boot) == 0
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    make_test_repo(tmp_path)
     (tmp_path / ".ossemble").mkdir()
     (tmp_path / ".ossemble" / "state.json").write_text("{}\n", encoding="utf-8")
     (tmp_path / ".ossemble" / "scratch.tmp").write_text("scratch\n", encoding="utf-8")

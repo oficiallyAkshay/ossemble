@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from scripts.ossemble import audit, resume
+from tests.conftest import make_test_repo
 
 BASE_FACTS = {
     "has_workflows": False,
@@ -59,12 +60,7 @@ def stub_rules(monkeypatch, tmp_path: Path, rules: list[dict]) -> Path:
 def init_git_repo(
     root: Path, author_email: str = "154273+octocat@users.noreply.github.com"
 ) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-    subprocess.run(["git", "config", "user.email", author_email], cwd=root, check=True)
-    subprocess.run(["git", "config", "user.name", "octocat"], cwd=root, check=True)
-    write(root, "README.md", "# repo\n")
-    subprocess.run(["git", "add", "README.md"], cwd=root, check=True)
-    subprocess.run(["git", "commit", "-q", "-m", "Add the README"], cwd=root, check=True)
+    make_test_repo(root, email=author_email, name="octocat", commit=True)
 
 
 # --------------------------------------------------------- add_parser / run
@@ -507,12 +503,7 @@ def test_run_json_with_api_nests_gaps_and_names_an_unverified_rule_id(
         tmp_path,
         [_rule(id="CI-099", check="api", probe="stub_unverified_probe")],
     )
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    subprocess.run(
-        ["git", "remote", "add", "origin", "https://github.com/an-owner/a-repo.git"],
-        cwd=tmp_path,
-        check=True,
-    )
+    make_test_repo(tmp_path, remote="https://github.com/an-owner/a-repo.git")
     monkeypatch.setitem(audit.PROBES, "stub_unverified_probe", _stub_unverified_probe)
 
     def fake_gh_api(path):
@@ -550,12 +541,7 @@ def test_run_prints_an_unverified_line_in_text_mode(tmp_path, capsys, monkeypatc
         tmp_path,
         [_rule(id="CI-099", check="api", probe="stub_unverified_probe")],
     )
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    subprocess.run(
-        ["git", "remote", "add", "origin", "https://github.com/an-owner/a-repo.git"],
-        cwd=tmp_path,
-        check=True,
-    )
+    make_test_repo(tmp_path, remote="https://github.com/an-owner/a-repo.git")
     monkeypatch.setitem(audit.PROBES, "stub_unverified_probe", _stub_unverified_probe)
     monkeypatch.setattr(
         audit, "_gh_api", lambda path: (_ for _ in ()).throw(RuntimeError("gh: not authenticated"))
@@ -578,12 +564,7 @@ def test_gaps_never_includes_an_unverified_probes_marker(tmp_path, monkeypatch) 
         tmp_path,
         [_rule(id="CI-099", check="api", probe="stub_unverified_probe")],
     )
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    subprocess.run(
-        ["git", "remote", "add", "origin", "https://github.com/an-owner/a-repo.git"],
-        cwd=tmp_path,
-        check=True,
-    )
+    make_test_repo(tmp_path, remote="https://github.com/an-owner/a-repo.git")
     monkeypatch.setitem(audit.PROBES, "stub_unverified_probe", _stub_unverified_probe)
     monkeypatch.setattr(
         audit, "_gh_api", lambda path: (_ for _ in ()).throw(RuntimeError("gh: not authenticated"))
@@ -655,12 +636,7 @@ def test_run_with_api_keeps_a_ruleset_that_was_read_but_is_absent_as_a_gap(
 def test_gather_facts_marks_only_the_ruleset_probes_unverified_when_the_ruleset_read_fails(
     tmp_path, monkeypatch
 ) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    subprocess.run(
-        ["git", "remote", "add", "origin", "https://github.com/an-owner/a-repo.git"],
-        cwd=tmp_path,
-        check=True,
-    )
+    make_test_repo(tmp_path, remote="https://github.com/an-owner/a-repo.git")
 
     def fake_gh_api(path):
         if path == "repos/an-owner/a-repo":
@@ -889,27 +865,17 @@ def test_jobs_splits_the_text_by_top_level_job_name() -> None:
 
 
 def test_remote_owner_repo_returns_none_when_there_is_no_git_remote(tmp_path) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    make_test_repo(tmp_path)
     assert audit._remote_owner_repo(tmp_path) is None
 
 
 def test_remote_owner_repo_parses_a_github_https_remote(tmp_path) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    subprocess.run(
-        ["git", "remote", "add", "origin", "https://github.com/an-owner/a-repo.git"],
-        cwd=tmp_path,
-        check=True,
-    )
+    make_test_repo(tmp_path, remote="https://github.com/an-owner/a-repo.git")
     assert audit._remote_owner_repo(tmp_path) == "an-owner/a-repo"
 
 
 def test_remote_owner_repo_keeps_a_dot_in_the_repository_name(tmp_path) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    subprocess.run(
-        ["git", "remote", "add", "origin", "git@github.com:an-owner/dotted.name.git"],
-        cwd=tmp_path,
-        check=True,
-    )
+    make_test_repo(tmp_path, remote="git@github.com:an-owner/dotted.name.git")
     assert audit._remote_owner_repo(tmp_path) == "an-owner/dotted.name"
 
 
@@ -919,12 +885,7 @@ def test_unverified_probe_sets_hold_every_api_rule() -> None:
 
 
 def test_remote_owner_repo_returns_none_for_a_non_github_remote(tmp_path) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    subprocess.run(
-        ["git", "remote", "add", "origin", "https://example.com/an-owner/a-repo.git"],
-        cwd=tmp_path,
-        check=True,
-    )
+    make_test_repo(tmp_path, remote="https://example.com/an-owner/a-repo.git")
     assert audit._remote_owner_repo(tmp_path) is None
 
 
@@ -958,12 +919,7 @@ def test_gather_facts_leaves_public_and_settings_unset_without_the_api_flag(tmp_
 def test_gather_facts_reads_repo_settings_the_main_ruleset_and_security_fixes_with_the_api_flag(
     tmp_path, monkeypatch
 ) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    subprocess.run(
-        ["git", "remote", "add", "origin", "https://github.com/an-owner/a-repo.git"],
-        cwd=tmp_path,
-        check=True,
-    )
+    make_test_repo(tmp_path, remote="https://github.com/an-owner/a-repo.git")
 
     def fake_gh_api(path):
         if path == "repos/an-owner/a-repo":
@@ -989,12 +945,7 @@ def test_gather_facts_reads_repo_settings_the_main_ruleset_and_security_fixes_wi
 def test_gather_facts_skips_a_non_main_ruleset_before_finding_the_main_one(
     tmp_path, monkeypatch
 ) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    subprocess.run(
-        ["git", "remote", "add", "origin", "https://github.com/an-owner/a-repo.git"],
-        cwd=tmp_path,
-        check=True,
-    )
+    make_test_repo(tmp_path, remote="https://github.com/an-owner/a-repo.git")
 
     def fake_gh_api(path):
         if path == "repos/an-owner/a-repo":
@@ -1017,12 +968,7 @@ def test_gather_facts_skips_a_non_main_ruleset_before_finding_the_main_one(
 def test_gather_facts_leaves_the_ruleset_unset_when_none_is_named_main(
     tmp_path, monkeypatch
 ) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    subprocess.run(
-        ["git", "remote", "add", "origin", "https://github.com/an-owner/a-repo.git"],
-        cwd=tmp_path,
-        check=True,
-    )
+    make_test_repo(tmp_path, remote="https://github.com/an-owner/a-repo.git")
 
     def fake_gh_api(path):
         if path == "repos/an-owner/a-repo":
@@ -1041,12 +987,7 @@ def test_gather_facts_leaves_the_ruleset_unset_when_none_is_named_main(
 
 
 def test_gather_facts_tolerates_a_failing_gh_api_call(tmp_path, monkeypatch) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    subprocess.run(
-        ["git", "remote", "add", "origin", "https://github.com/an-owner/a-repo.git"],
-        cwd=tmp_path,
-        check=True,
-    )
+    make_test_repo(tmp_path, remote="https://github.com/an-owner/a-repo.git")
 
     def fake_gh_api(path):
         raise RuntimeError("gh: not authenticated")
@@ -1063,12 +1004,7 @@ def test_gather_facts_tolerates_a_failing_gh_api_call(tmp_path, monkeypatch) -> 
 def test_gather_facts_tolerates_a_failing_automated_security_fixes_call(
     tmp_path, monkeypatch
 ) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    subprocess.run(
-        ["git", "remote", "add", "origin", "https://github.com/an-owner/a-repo.git"],
-        cwd=tmp_path,
-        check=True,
-    )
+    make_test_repo(tmp_path, remote="https://github.com/an-owner/a-repo.git")
 
     def fake_gh_api(path):
         if path == "repos/an-owner/a-repo":
@@ -3643,7 +3579,7 @@ def test_commit_identity_is_noreply_fails_when_the_starting_commit_is_unknown(tm
 
 
 def test_commit_identity_is_noreply_fails_for_a_repo_with_no_commits(tmp_path) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    make_test_repo(tmp_path)
 
     result = audit.commit_identity_is_noreply(tmp_path, facts())
 

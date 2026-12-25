@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import subprocess
+from pathlib import Path
+
 import pytest
 
 from scripts.ossemble import audit
@@ -18,3 +21,25 @@ def git_identity_from_repo_config_only(monkeypatch) -> None:
     for role in ("AUTHOR", "COMMITTER"):
         for field in ("NAME", "EMAIL"):
             monkeypatch.delenv(f"GIT_{role}_{field}", raising=False)
+
+
+def make_test_repo(
+    root: Path,
+    *,
+    remote: str | None = None,
+    email: str | None = None,
+    name: str | None = None,
+    commit: bool = False,
+) -> None:
+    """The one place a test builds a git repository: init, optional origin, identity and README commit."""
+    git = ["git", "-C", str(root)]
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    if remote is not None:
+        subprocess.run([*git, "remote", "add", "origin", remote], check=True)
+    if email is not None:
+        subprocess.run([*git, "config", "user.email", email], check=True)
+        subprocess.run([*git, "config", "user.name", name or "owner"], check=True)
+    if commit:
+        (root / "README.md").write_text("# repo\n", encoding="utf-8")
+        subprocess.run([*git, "add", "README.md"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "Add the README"], check=True)
