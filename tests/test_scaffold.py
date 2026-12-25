@@ -489,6 +489,21 @@ def test_run_keeps_a_bumped_action_pin_and_still_refuses_a_hand_edit_beside_it(
     assert capsys.readouterr().err == "drift: ci.yml\n"
 
 
+def test_drift_reads_pinned_version_as_placeholder(custom_templates, tmp_path) -> None:
+    (custom_templates / "p.toml").write_text(
+        'dev = ["pytest==9.2.0"]\nrev: v1.2.3\n', encoding="utf-8"
+    )
+    _write_manifest(
+        custom_templates,
+        [{"src": "p.toml", "dest": "p.toml", "set": "boot", "vars": [], "rules": []}],
+    )
+    bumped = 'dev = ["pytest==9.3.1"]\nrev: v1.4.0\n'
+    (tmp_path / "p.toml").write_text(bumped, encoding="utf-8")
+
+    assert scaffold.run(_make_args(path=str(tmp_path), set_name="boot")) == 0
+    assert (tmp_path / "p.toml").read_text(encoding="utf-8") == bumped
+
+
 def test_the_boot_gitignore_tracks_the_state_file_and_ignores_the_rest_of_its_folder(
     tmp_path,
 ) -> None:
