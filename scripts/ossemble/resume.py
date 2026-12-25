@@ -236,6 +236,11 @@ def _audit_check(path: Path, state: dict) -> tuple[str, str, int, dict | None, s
         return "audit failed", "none", 0, None, f"audit failed: {error}"
 
     rules_hash, rule_ids = _rules_fingerprint(audit_module)
+    # Rules zizmor feeds were not scored when zizmor is missing: keep them out
+    # of the baseline so a later run with zizmor lists them as new-rule gaps.
+    missing_probe = getattr(audit_module, "zizmor_missing_rule_ids", None)
+    skipped = set(missing_probe(path)) if missing_probe else set()
+    rule_ids = [rule_id for rule_id in rule_ids if rule_id not in skipped]
     commit = _head_commit(path)
     if commit is None:
         return "no baseline", "none", len(gap_ids), None, None
@@ -246,7 +251,9 @@ def _audit_check(path: Path, state: dict) -> tuple[str, str, int, dict | None, s
         regressions = "no baseline"
     else:
         new_ids = sorted(set(gap_ids) - set(baseline.get("gaps", [])))
-        if baseline.get("hash") != rules_hash:
+        old_listed = baseline.get("rules")
+        unscored_before = old_listed is not None and bool(set(rule_ids) - set(old_listed))
+        if baseline.get("hash") != rules_hash or unscored_before:
             old_rules = set(baseline.get("rules", []))
             new_rule_ids = [gap_id for gap_id in new_ids if gap_id not in old_rules]
             new_ids = [gap_id for gap_id in new_ids if gap_id in old_rules]
