@@ -54,6 +54,7 @@ def _stub_audit(monkeypatch, tmp_path, gap_ids: list[str]) -> None:
         stub, "gaps", lambda path, use_api=False: [{"id": gap_id} for gap_id in gap_ids]
     )
     _set_module_attr(stub, "rules_path", lambda: rules_file)
+    _set_module_attr(stub, "zizmor_missing_rule_ids", lambda path: [])
     monkeypatch.setitem(sys.modules, "audit", stub)
 
 
