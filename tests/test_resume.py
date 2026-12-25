@@ -1022,3 +1022,26 @@ def test_run_prints_no_baseline_then_new_rule_gaps_apart_from_regressions(
     second = capsys.readouterr().out
     assert "regressions: STR-002" in second
     assert "new-rule gaps: HRD-008" in second
+
+
+def test_baseline_without_zizmor_holds_no_zizmor_rule(monkeypatch, tmp_path) -> None:
+    _stub_audit_with_rules(monkeypatch, tmp_path, ["CI-001"], ["CI-001", "HRD-008"])
+    _init_git_repo(tmp_path)
+    _set_module_attr(audit_stub := sys.modules["audit"], "zizmor_missing_rule_ids", lambda p: ["HRD-008"])
+
+    _r, _n, _count, new_baseline, _error = resume._audit_check(tmp_path, {})
+
+    assert new_baseline is not None
+    assert new_baseline["rules"] == ["CI-001"]
+    assert audit_stub is sys.modules["audit"]
+
+    # A later run with zizmor lists the rule's gap apart, not as a regression.
+    _set_module_attr(audit_stub, "zizmor_missing_rule_ids", lambda p: [])
+    _set_module_attr(
+        audit_stub, "gaps", lambda path, use_api=False: [{"id": "CI-001"}, {"id": "HRD-008"}]
+    )
+    regressions, new_rule_gaps, *_rest = resume._audit_check(
+        tmp_path, {"checks": {"audit": new_baseline}}
+    )
+    assert regressions == "none"
+    assert new_rule_gaps == "HRD-008"
