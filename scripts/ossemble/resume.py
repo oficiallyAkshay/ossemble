@@ -231,15 +231,15 @@ def _audit_check(path: Path, state: dict) -> tuple[str, str, int, dict | None, s
         return "audit not available", "none", 0, None, None
 
     try:
-        gap_ids = sorted(row["id"] for row in audit_module.gaps(path))
+        gap_rows, skipped = audit_module.gaps_and_zizmor_missing(path)
+        gap_ids = sorted(row["id"] for row in gap_rows)
     except (AttributeError, TypeError, ValueError, KeyError, RuntimeError, OSError) as error:
         return "audit failed", "none", 0, None, f"audit failed: {error}"
 
     rules_hash, rule_ids = _rules_fingerprint(audit_module)
     # Rules zizmor feeds were not scored when zizmor is missing: keep them out
     # of the baseline so a later run with zizmor lists them as new-rule gaps.
-    skipped = set(audit_module.zizmor_missing_rule_ids(path))
-    rule_ids = [rule_id for rule_id in rule_ids if rule_id not in skipped]
+    rule_ids = [rule_id for rule_id in rule_ids if rule_id not in set(skipped)]
     commit = _head_commit(path)
     if commit is None:
         return "no baseline", "none", len(gap_ids), None, None
