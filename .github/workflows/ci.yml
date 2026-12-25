@@ -75,6 +75,26 @@ jobs:
       - name: leak guard
         uses: oficiallyAkshay/spillproof@f111f517e6447d79d2fe1494180a2c7cb52fae0e # v0.2.0
 
+      # self-audit:begin (this repo only; the stamped templates omit it)
+      # ossemble audits itself: the same gap table it prints for any other
+      # repo, run on this one. It sits in this job, which the `ci` gate waits
+      # on, so a failing audit blocks the merge. The script is standard
+      # library only, so the runner's own python3 is enough. Five of the
+      # workflow checks (HRD-001, HRD-002, HRD-004, HRD-005, HRD-006) read
+      # zizmor's JSON, so zizmor is installed at the version the pre-commit
+      # config pins, read from that file so Dependabot's one bump there moves
+      # it; without it the audit skips those checks.
+      - name: install zizmor
+        run: |
+          version="$(sed -n '/zizmor-pre-commit$/{n;s/^ *rev: v//p;}' .pre-commit-config.yaml)"
+          test -n "$version"
+          pipx install "zizmor==$version"
+      # Only `audit`: `resume` also checks the developer's environment (uv,
+      # a no-reply identity), which a runner does not have and should not.
+      - name: audit this repo against its own rules
+        run: python3 scripts/ossemble audit
+      # self-audit:end
+
       # Every `uses:` must be a full commit SHA, and that SHA must actually
       # be the commit the trailing version comment names. fix: "false" only
       # checks; it never rewrites a workflow file.
