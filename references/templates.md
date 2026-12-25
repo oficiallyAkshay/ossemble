@@ -22,6 +22,7 @@ For each destination file it reports one of: unchanged, create,
 update, or drift. Drift means the file on disk does not match anything
 this manifest has ever produced for that destination; `scaffold`
 refuses to touch it and exits 1 rather than overwrite a hand edit.
-A `uses:` commit SHA and its version comment are compared as one
-placeholder, so a Dependabot pin bump is no drift, and a file that
-differs from its stamp only in those pins keeps them.
+A `uses:` pin (commit SHA and version comment), an exact `==` version
+and a hook's `rev:` are each compared as a placeholder, so a Dependabot
+pin bump is no drift, and a file that differs from its stamp only in
+those pins keeps them.

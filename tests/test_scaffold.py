@@ -739,20 +739,8 @@ class TestRealTemplatesMatchThisRepo:
         ".pre-commit-config.yaml",
     )
 
-    # A Dependabot bump moves a pin in the live file only; templates/ and
-    # examples/minimal keep the pin they were written with. So the drift
-    # check reads every pin as one placeholder: an action's commit and its
-    # version comment, a dev dependency's exact version, a hook's rev.
-    PINS = (
-        (re.compile(r"@[0-9a-f]{40} # \S+"), "@<pin>"),
-        (re.compile(r'"([A-Za-z0-9_.-]+)==[^"]+"'), r'"\1==<pin>"'),
-        (re.compile(r"(?m)^(\s*rev: )\S+$"), r"\1<pin>"),
-    )
-
-    def _without_pins(self, text: str) -> str:
-        for pattern, placeholder in self.PINS:
-            text = pattern.sub(placeholder, text)
-        return text
+    # A Dependabot bump moves a pin in the live file only, so the drift
+    # check reads pins as placeholders through scaffold's own rule.
 
     # This repository's own ci.yml carries one extra block, the self-audit
     # steps, which no stamped repository has (they lack scripts/ossemble).
@@ -766,7 +754,7 @@ class TestRealTemplatesMatchThisRepo:
     def _drifted(self, stamped_root: Path, live_root: Path) -> list[str]:
         def read(root: Path, dest: str) -> str:
             text = (root / dest).read_text(encoding="utf-8")
-            return self._without_pins(self._without_self_audit(text))
+            return scaffold._without_pins(self._without_self_audit(text))
 
         return [
             dest

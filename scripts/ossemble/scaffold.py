@@ -160,8 +160,9 @@ def _plan_one(root: Path, dest: str, content: str, known_contents: list[str]) ->
     Returns "unchanged", "create", "update" or "drift". "update" only
     happens when the file on disk equals a content this manifest is known to
     have stamped before; anything else on disk is drift, refused untouched.
-    A `uses:` pin is compared as a placeholder, so a bumped pin is no drift,
-    and a file that differs from content only in its pins keeps them.
+    A `uses:` pin, an exact `==` version and a hook's `rev:` are compared as
+    placeholders, so a bumped pin is no drift, and a file that differs from
+    content only in its pins keeps them.
     """
     if _is_symlink_in_path(root, dest):
         raise ScaffoldError(f"refuses to write through a symlink: {dest}")
@@ -172,16 +173,16 @@ def _plan_one(root: Path, dest: str, content: str, known_contents: list[str]) ->
         current_text = full_dest.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         raise ScaffoldError(f"cannot read {dest}: {error}") from error
-    current = _without_uses_pins(current_text)
-    if current == _without_uses_pins(content):
+    current = _without_pins(current_text)
+    if current == _without_pins(content):
         return "unchanged"
-    if current in (_without_uses_pins(known) for known in known_contents):
+    if current in (_without_pins(known) for known in known_contents):
         return "update"
     return "drift"
 
 
-def _without_uses_pins(text: str) -> str:
-    """Replace every `uses:` commit SHA, `==` version and hook `rev:` by one placeholder."""
+def _without_pins(text: str) -> str:
+    """Replace every `uses:` pin, exact `==` version and hook `rev:` by one placeholder."""
     return _VERSION_PIN.sub(r"\1<pin>", _USES_PIN.sub(r"\1<pin>", text))
 
 
