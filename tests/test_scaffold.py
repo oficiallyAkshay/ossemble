@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from scripts.ossemble import floor, scaffold
+from tests.conftest import make_test_repo
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -489,12 +490,27 @@ def test_run_keeps_a_bumped_action_pin_and_still_refuses_a_hand_edit_beside_it(
     assert capsys.readouterr().err == "drift: ci.yml\n"
 
 
+def test_drift_reads_pinned_version_as_placeholder(custom_templates, tmp_path) -> None:
+    (custom_templates / "p.toml").write_text(
+        'dev = ["pytest==9.2.0"]\nrev: v1.2.3\n', encoding="utf-8"
+    )
+    _write_manifest(
+        custom_templates,
+        [{"src": "p.toml", "dest": "p.toml", "set": "boot", "vars": [], "rules": []}],
+    )
+    bumped = 'dev = ["pytest==9.3.1"]\nrev: v1.4.0\n'
+    (tmp_path / "p.toml").write_text(bumped, encoding="utf-8")
+
+    assert scaffold.run(_make_args(path=str(tmp_path), set_name="boot")) == 0
+    assert (tmp_path / "p.toml").read_text(encoding="utf-8") == bumped
+
+
 def test_the_boot_gitignore_tracks_the_state_file_and_ignores_the_rest_of_its_folder(
     tmp_path,
 ) -> None:
     boot = _make_args(path=str(tmp_path), set_name="boot", variables=["NAME=widget"])
     assert scaffold.run(boot) == 0
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    make_test_repo(tmp_path)
     (tmp_path / ".ossemble").mkdir()
     (tmp_path / ".ossemble" / "state.json").write_text("{}\n", encoding="utf-8")
     (tmp_path / ".ossemble" / "scratch.tmp").write_text("scratch\n", encoding="utf-8")
@@ -738,12 +754,24 @@ class TestRealTemplatesMatchThisRepo:
             text = pattern.sub(placeholder, text)
         return text
 
+    # This repository's own ci.yml carries one extra block, the self-audit
+    # steps, which no stamped repository has (they lack scripts/ossemble).
+    # Its markers let the drift check set it aside; any other edit still drifts.
+    @staticmethod
+    def _without_self_audit(text: str) -> str:
+        return re.sub(
+            r"      # self-audit:begin.*?      # self-audit:end\n\n", "", text, flags=re.DOTALL
+        )
+
     def _drifted(self, stamped_root: Path, live_root: Path) -> list[str]:
+        def read(root: Path, dest: str) -> str:
+            text = (root / dest).read_text(encoding="utf-8")
+            return self._without_pins(self._without_self_audit(text))
+
         return [
             dest
             for dest in self.BOOT_ONLY_DESTS + self.FINISH_REPLACED_DESTS
-            if self._without_pins((stamped_root / dest).read_text(encoding="utf-8"))
-            != self._without_pins((live_root / dest).read_text(encoding="utf-8"))
+            if read(stamped_root, dest) != read(live_root, dest)
         ]
 
     def _stamp_this_repos_stage(self, root: Path) -> None:
@@ -883,7 +911,7 @@ class TestFinishGateShape:
     @pytest.mark.parametrize(
         ("path", "job", "runs"),
         [
-            (".github/workflows/self-audit.yml", "audit", "python3 scripts/ossemble audit"),
+            (".github/workflows/ci.yml", "scans", "python3 scripts/ossemble audit"),
             (".github/workflows/consumers.yml", "consumers", "python3 tests/eval/consumers.py"),
         ],
     )
@@ -907,6 +935,13 @@ class TestFinishGateShape:
 
         assert shell.stdout == pin.group(1)
         assert steps.index('pipx install "zizmor==$version"') < steps.index(runs)
+
+    def test_the_self_audit_runs_inside_ci_and_has_no_workflow_of_its_own(self) -> None:
+        assert not (REPO_ROOT / ".github/workflows/self-audit.yml").exists()
+        ci = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        gate = _jobs(ci)["ci"]
+        assert "scans" in gate.split("needs:", 1)[1].split("\n", 1)[0]
+        assert "python3 scripts/ossemble audit" in _jobs(ci)["scans"]
 
     def test_the_zizmor_version_lives_only_in_the_pre_commit_config(self) -> None:
         workflows = (REPO_ROOT / ".github/workflows").glob("*.yml")

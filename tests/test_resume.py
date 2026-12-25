@@ -12,6 +12,7 @@ import types
 import pytest
 
 from scripts.ossemble import audit, resume
+from tests.conftest import make_test_repo
 
 
 def _set_module_attr(module: types.ModuleType, name: str, value: object) -> None:
@@ -41,17 +42,7 @@ def _write_pyproject(tmp_path, fail_under) -> None:
 
 
 def _init_git_repo(tmp_path, *, commit: bool = True) -> None:
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    subprocess.run(
-        ["git", "config", "user.email", "1+owner@users.noreply.github.com"],
-        cwd=tmp_path,
-        check=True,
-    )
-    subprocess.run(["git", "config", "user.name", "owner"], cwd=tmp_path, check=True)
-    if commit:
-        (tmp_path / "README.md").write_text("# repo\n")
-        subprocess.run(["git", "add", "README.md"], cwd=tmp_path, check=True)
-        subprocess.run(["git", "commit", "-q", "-m", "Add the README"], cwd=tmp_path, check=True)
+    make_test_repo(tmp_path, email="1+owner@users.noreply.github.com", name="owner", commit=commit)
 
 
 def _stub_audit(monkeypatch, tmp_path, gap_ids: list[str]) -> None:

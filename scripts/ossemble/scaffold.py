@@ -18,6 +18,9 @@ _MANIFEST_PATH = _TEMPLATES_ROOT / "manifest.json"
 # A Dependabot bump moves an action's commit SHA and its version comment in
 # the live file only, so the drift check reads that pair as one placeholder.
 _USES_PIN = re.compile(r"(uses:\s*\S+@)[0-9a-f]{40}(?:[ \t]+#[ \t]*\S+)?")
+# Dependabot also bumps a dependency pinned with `==` and a pre-commit hook's
+# `rev:`, so the drift check reads each version as a placeholder too.
+_VERSION_PIN = re.compile(r"(==|\brev:[ \t]*)v?\d+(?:\.\d+)+(?:[A-Za-z0-9.+-]*)")
 
 
 class ScaffoldError(Exception):
@@ -178,8 +181,8 @@ def _plan_one(root: Path, dest: str, content: str, known_contents: list[str]) ->
 
 
 def _without_uses_pins(text: str) -> str:
-    """Replace every `uses:` commit SHA, with its version comment, by one placeholder."""
-    return _USES_PIN.sub(r"\1<pin>", text)
+    """Replace every `uses:` commit SHA, `==` version and hook `rev:` by one placeholder."""
+    return _VERSION_PIN.sub(r"\1<pin>", _USES_PIN.sub(r"\1<pin>", text))
 
 
 def _scaffold(args: argparse.Namespace) -> int:
