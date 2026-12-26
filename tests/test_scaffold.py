@@ -975,13 +975,11 @@ class TestFinishGateShape:
         assert re.search(r'"ruff==\d+\.\d+\.\d+"', (REPO_ROOT / path).read_text("utf-8"))
 
     @pytest.mark.parametrize("path", PRECOMMIT_FILES)
-    def test_the_pre_commit_config_runs_pytest_on_pre_push(self, path) -> None:
+    def test_no_pre_commit_hook_runs_the_test_suite(self, path) -> None:
         text = (REPO_ROOT / path).read_text(encoding="utf-8")
-        hook = text.split("- id: pytest\n", 1)[1].split("\n\n", 1)[0]
 
-        assert "default_install_hook_types: [pre-commit, pre-push]" in text
-        assert "entry: uv run pytest" in hook
-        assert "stages: [pre-push]" in hook
+        assert "uv run pytest" not in text
+        assert "pre-push" not in text
 
     @pytest.mark.parametrize(
         ("path", "job", "runs"),
