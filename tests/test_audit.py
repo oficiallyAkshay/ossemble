@@ -19,6 +19,8 @@ import pytest
 from scripts.ossemble import audit, resume
 from tests.conftest import make_test_repo
 
+_OCTOCAT_EMAIL = "154273+octocat@users.noreply.github.com"
+
 BASE_FACTS = {
     "has_workflows": False,
     "language": None,
@@ -55,15 +57,6 @@ def stub_rules(monkeypatch, tmp_path: Path, rules: list[dict]) -> Path:
     rules_path = write(tmp_path.parent, f"{tmp_path.name}-rules/rules.json", json.dumps(rules))
     monkeypatch.setattr(audit, "rules_path", lambda: rules_path)
     return rules_path
-
-
-def init_git_repo(
-    root: Path,
-    author_email: str = "154273+octocat@users.noreply.github.com",
-    *,
-    remote: str | None = None,
-) -> None:
-    make_test_repo(root, remote=remote, email=author_email, name="octocat", commit=True)
 
 
 # --------------------------------------------------------- add_parser / run
@@ -590,7 +583,13 @@ def test_run_with_api_lists_every_api_rule_as_unverified_when_the_github_read_fa
     tmp_path, capsys, monkeypatch, error
 ) -> None:
     """A failed or slow GitHub read never turns an unread setting into a gap."""
-    init_git_repo(tmp_path, remote="https://github.com/an-owner/a-repo.git")
+    make_test_repo(
+        tmp_path,
+        remote="https://github.com/an-owner/a-repo.git",
+        email=_OCTOCAT_EMAIL,
+        name="octocat",
+        commit=True,
+    )
 
     def fake_gh_api(path):
         raise error
@@ -608,7 +607,13 @@ def test_run_with_api_lists_every_api_rule_as_unverified_when_the_github_read_fa
 def test_run_with_api_keeps_a_ruleset_that_was_read_but_is_absent_as_a_gap(
     tmp_path, capsys, monkeypatch
 ) -> None:
-    init_git_repo(tmp_path, remote="https://github.com/an-owner/a-repo.git")
+    make_test_repo(
+        tmp_path,
+        remote="https://github.com/an-owner/a-repo.git",
+        email=_OCTOCAT_EMAIL,
+        name="octocat",
+        commit=True,
+    )
 
     def fake_gh_api(path):
         if path == "repos/an-owner/a-repo":
@@ -778,7 +783,7 @@ def test_run_git_returns_none_when_git_itself_cannot_run(tmp_path, monkeypatch) 
 
 def test_git_run_git_is_the_one_wrapper_audit_and_resume_both_share(tmp_path) -> None:
     """`audit._run_git` is `_git.run_git` itself, the one place this is tested."""
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
 
     assert audit._run_git is audit._git.run_git
     result = audit._git.run_git(tmp_path, "rev-parse", "--is-inside-work-tree")
@@ -1022,7 +1027,7 @@ def test_gather_facts_reads_each_workflow_file_pyproject_and_tracked_files_exact
     workflow(tmp_path, "on:\n  push:\njobs:\n  build:\n    steps: []\n")
     workflow(tmp_path, "on:\n  push:\njobs:\n  build:\n    steps: []\n", name="other.yml")
     write(tmp_path, "pyproject.toml", "[project]\ndependencies = []\n")
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
 
     read_calls: list[Path] = []
     original_read_text = audit._read_text
@@ -1076,7 +1081,7 @@ def test_run_reads_each_workflow_file_and_parses_pyproject_exactly_once_per_run(
         + "        with:\n          persist-credentials: false\n",
     )
     write(tmp_path, "pyproject.toml", "[project]\ndependencies = []\n")
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
 
     read_calls: list[Path] = []
     original_read_text = audit._read_text
@@ -1830,7 +1835,7 @@ def test_dependabot_grouped_weekly_with_cooldown_passes_with_no_workflow_and_no_
 
 def test_dependabot_grouped_weekly_with_cooldown_fails_when_a_manifest_exists(tmp_path) -> None:
     """A tracked manifest means Dependabot has something to update, even with no workflow."""
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     write(tmp_path, "pyproject.toml", '[project]\nname = "x"\n')
     subprocess.run(["git", "add", "pyproject.toml"], cwd=tmp_path, check=True)
     assert audit.dependabot_grouped_weekly_with_cooldown(tmp_path, facts()) is not None
@@ -1840,7 +1845,7 @@ def test_dependabot_grouped_weekly_with_cooldown_finds_a_manifest_nested_under_a
     tmp_path,
 ) -> None:
     """A manifest need not sit at the root: a monorepo package's own manifest counts too."""
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     write(tmp_path, "packages/widget/requirements-dev.txt", "requests\n")
     subprocess.run(["git", "add", "packages"], cwd=tmp_path, check=True)
     assert audit.dependabot_grouped_weekly_with_cooldown(tmp_path, facts()) is not None
@@ -1850,7 +1855,7 @@ def test_dependabot_grouped_weekly_with_cooldown_passes_with_tracked_files_but_n
     tmp_path,
 ) -> None:
     """A git repo with tracked files that match no manifest pattern still gets a pass."""
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     write(tmp_path, "README.md", "hello\n")
     subprocess.run(["git", "add", "README.md"], cwd=tmp_path, check=True)
     assert audit.dependabot_grouped_weekly_with_cooldown(tmp_path, facts()) is None
@@ -2536,7 +2541,7 @@ def test_no_lockfile_committed_fails_when_uv_lock_is_present_outside_a_git_repo(
 def test_no_lockfile_committed_passes_when_a_lockfile_exists_but_is_gitignored_and_untracked(
     tmp_path,
 ) -> None:
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     write(tmp_path, ".gitignore", "uv.lock\n")
     subprocess.run(["git", "add", ".gitignore"], cwd=tmp_path, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "Ignore uv.lock"], cwd=tmp_path, check=True)
@@ -2546,7 +2551,7 @@ def test_no_lockfile_committed_passes_when_a_lockfile_exists_but_is_gitignored_a
 
 
 def test_no_lockfile_committed_fails_when_a_lockfile_is_tracked_by_git(tmp_path) -> None:
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     write(tmp_path, "uv.lock", "# tracked\n")
     subprocess.run(["git", "add", "uv.lock"], cwd=tmp_path, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "Add uv.lock"], cwd=tmp_path, check=True)
@@ -2622,7 +2627,7 @@ def test_no_001_does_not_fire_on_a_javascript_repo_with_a_committed_package_lock
     tmp_path,
 ) -> None:
     """NO-001's basis is uv resolving a Python dev group; it must not bind a JS action."""
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     write(tmp_path, "action.yml", "runs:\n  using: node20\n  main: dist/index.js\n")
     write(tmp_path, "package-lock.json", "{}\n")
     subprocess.run(["git", "add", "action.yml", "package-lock.json"], cwd=tmp_path, check=True)
@@ -2634,7 +2639,7 @@ def test_no_001_does_not_fire_on_a_javascript_repo_with_a_committed_package_lock
 
 
 def test_no_001_still_fires_on_a_python_repo_with_a_committed_lockfile(tmp_path) -> None:
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     write(tmp_path, "pyproject.toml", "[project]\nname = 'x'\nversion = '0'\n")
     write(tmp_path, "uv.lock", "# tracked\n")
     subprocess.run(["git", "add", "pyproject.toml", "uv.lock"], cwd=tmp_path, check=True)
@@ -2650,7 +2655,7 @@ def test_tracked_files_returns_none_outside_a_git_repo(tmp_path) -> None:
 
 
 def test_tracked_files_returns_none_when_git_ls_files_fails(tmp_path, monkeypatch) -> None:
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
 
     def failing_run_git(root, *args):
         return subprocess.CompletedProcess(args, 1, stdout="", stderr="fatal: error")
@@ -2718,29 +2723,29 @@ def test_zero_tokens_beyond_builtin_github_token_fails_for_a_secret_not_listed_u
 
 
 def test_commit_identity_is_noreply_passes_for_a_noreply_author(tmp_path) -> None:
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     assert audit.commit_identity_is_noreply(tmp_path, facts()) is None
 
 
 def test_commit_identity_is_noreply_fails_for_a_personal_looking_email(tmp_path) -> None:
-    init_git_repo(tmp_path, author_email="person@example.com")
+    make_test_repo(tmp_path, email="person@example.com", name="octocat", commit=True)
     assert audit.commit_identity_is_noreply(tmp_path, facts()) is not None
 
 
 def test_commit_identity_is_noreply_passes_for_an_author_under_a_reserved_domain(
     tmp_path,
 ) -> None:
-    init_git_repo(tmp_path, author_email="build-bot@factory.invalid")
+    make_test_repo(tmp_path, email="build-bot@factory.invalid", name="octocat", commit=True)
     assert audit.commit_identity_is_noreply(tmp_path, facts()) is None
 
 
 def test_commit_identity_is_noreply_fails_for_a_real_domain_that_reads_noreply(tmp_path) -> None:
-    init_git_repo(tmp_path, author_email="noreply@example.com")
+    make_test_repo(tmp_path, email="noreply@example.com", name="octocat", commit=True)
     assert audit.commit_identity_is_noreply(tmp_path, facts()) is not None
 
 
 def test_audit_reports_a_gap_for_a_company_domain_noreply_author(tmp_path) -> None:
-    init_git_repo(tmp_path, author_email="noreply@example.net")
+    make_test_repo(tmp_path, email="noreply@example.net", name="octocat", commit=True)
 
     assert "PRV-001" in [row["id"] for row in audit.gaps(tmp_path)]
 
@@ -2880,7 +2885,7 @@ def test_pragma_no_cover_only_on_main_guard_with_reason_scans_only_git_tracked_p
 ) -> None:
     # A dependency under .venv/ is never tracked, so a git-tracked repo must
     # never see it, even though a plain filesystem walk would.
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     marker = "# pragma" + ": no cover -- unreachable"
     write(tmp_path, ".venv/lib/dep.py", f"def f():  {marker}\n    pass\n")
     write(tmp_path, "real.py", "def f():\n    pass\n")
@@ -3280,7 +3285,7 @@ def test_gather_facts_sets_language_to_other_without_pyproject_or_git(tmp_path) 
 def test_gather_facts_sets_language_to_python_from_a_tracked_py_file_outside_tests(
     tmp_path,
 ) -> None:
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     write(tmp_path, "scripts/tool.py", "print('hi')\n")
     subprocess.run(["git", "add", "scripts/tool.py"], cwd=tmp_path, check=True)
 
@@ -3292,7 +3297,7 @@ def test_gather_facts_sets_language_to_python_from_a_tracked_py_file_outside_tes
 def test_gather_facts_sets_language_to_other_when_the_only_py_file_is_under_tests(
     tmp_path,
 ) -> None:
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     write(tmp_path, "tests/test_thing.py", "def test_it(): pass\n")
     write(tmp_path, "notes.txt", "not python\n")
     subprocess.run(["git", "add", "tests/test_thing.py", "notes.txt"], cwd=tmp_path, check=True)
@@ -3306,7 +3311,7 @@ def test_gather_facts_sets_language_to_other_when_the_only_py_file_is_under_a_do
     tmp_path,
 ) -> None:
     """A `.py` file under a dot-prefixed directory, a plugin shim say, is not the repo's source."""
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     write(tmp_path, ".hermes-plugin/__init__.py", "print('hi')\n")
     subprocess.run(["git", "add", ".hermes-plugin/__init__.py"], cwd=tmp_path, check=True)
 
@@ -3316,7 +3321,7 @@ def test_gather_facts_sets_language_to_other_when_the_only_py_file_is_under_a_do
 
 
 def test_audit_of_a_non_python_repo_has_no_pyproject_rows(tmp_path) -> None:
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     write(tmp_path, "README.md", "# a markdown-only repo\n")
 
     rows = audit.gaps(tmp_path)
@@ -3328,7 +3333,7 @@ def test_gather_facts_sets_language_to_other_when_py_files_are_a_typescript_acti
     tmp_path,
 ) -> None:
     """A TypeScript action with a handful of helper `.py` scripts is not a Python repo."""
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     write(tmp_path, "src/main.ts", "export {}\n")
     write(tmp_path, "src/other.ts", "export {}\n")
     write(tmp_path, "src/setup.ts", "export {}\n")
@@ -3356,7 +3361,7 @@ def test_gather_facts_sets_language_to_other_when_py_files_are_a_typescript_acti
 def test_gather_facts_sets_language_to_python_when_py_is_the_majority_extension(
     tmp_path,
 ) -> None:
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     write(tmp_path, "src/a.py", "print('a')\n")
     write(tmp_path, "src/b.py", "print('b')\n")
     write(tmp_path, "src/c.sh", "echo c\n")
@@ -3386,7 +3391,7 @@ def test_gather_facts_sets_language_to_python_from_setup_py(tmp_path) -> None:
 
 
 def test_audit_of_a_python_repo_without_pyproject_still_flags_str_001(tmp_path) -> None:
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     write(tmp_path, "app.py", "print('hi')\n")
     subprocess.run(["git", "add", "app.py"], cwd=tmp_path, check=True)
 
@@ -3419,7 +3424,7 @@ _API_RULE_IDS = [
 def test_run_with_api_lists_every_settings_and_ruleset_rule_unverified_without_a_readable_origin(
     tmp_path, capsys, monkeypatch, origin
 ) -> None:
-    init_git_repo(tmp_path, remote=origin)
+    make_test_repo(tmp_path, remote=origin, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
 
     def no_gh(path):
         raise AssertionError(f"gh api {path} was called")
@@ -3516,7 +3521,7 @@ def _commit(root: Path, email: str, message: str) -> str:
 
 def _history_with_a_personal_commit_under_the_newest(root: Path) -> dict[str, str]:
     """First (personal) -> start (no-reply) -> middle (personal) -> newest (no-reply)."""
-    init_git_repo(root, author_email="person@example.com")
+    make_test_repo(root, email="person@example.com", name="octocat", commit=True)
     shas = {
         "start": _commit(root, "1+owner@users.noreply.github.com", "start"),
         "middle": _commit(root, "person@example.com", "middle"),
@@ -3561,7 +3566,7 @@ def test_commit_identity_is_noreply_passes_when_every_commit_after_the_start_is_
 
 
 def test_commit_identity_is_noreply_fails_when_the_starting_commit_is_unknown(tmp_path) -> None:
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     write(tmp_path, ".ossemble/state.json", json.dumps({"noreply_since": "0" * 40}))
 
     result = audit.commit_identity_is_noreply(tmp_path, facts())
@@ -3733,7 +3738,7 @@ def test_run_exits_one_with_one_stderr_line_for_a_state_entry_of_the_wrong_type(
 def test_run_reports_a_state_error_and_writes_no_file_for_an_option_shaped_noreply_since(
     tmp_path, capsys
 ) -> None:
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     planted = tmp_path / "planted"
     write(tmp_path, ".ossemble/state.json", json.dumps({"noreply_since": f"--output={planted}"}))
 
@@ -3751,7 +3756,7 @@ def test_run_reports_a_state_error_and_writes_no_file_for_an_option_shaped_norep
 def test_commit_identity_is_noreply_runs_no_git_log_with_a_noreply_since_that_is_not_a_sha(
     tmp_path, monkeypatch, since
 ) -> None:
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     calls = []
     monkeypatch.setattr(audit, "_run_git", lambda root, *args: calls.append(args))
     write(tmp_path, ".ossemble/state.json", json.dumps({"noreply_since": since}))
@@ -3767,7 +3772,7 @@ def test_commit_identity_is_noreply_runs_no_git_log_with_a_noreply_since_that_is
 def test_commit_identity_is_noreply_accepts_an_upper_case_sha_as_noreply_since(
     tmp_path, monkeypatch
 ) -> None:
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     calls = []
     monkeypatch.setattr(audit, "_run_git", lambda root, *args: calls.append(args))
     write(tmp_path, ".ossemble/state.json", json.dumps({"noreply_since": "ABC1234"}))
@@ -3780,7 +3785,7 @@ def test_commit_identity_is_noreply_accepts_an_upper_case_sha_as_noreply_since(
 def test_commit_identity_is_noreply_never_lets_git_read_noreply_since_as_an_option(
     tmp_path, monkeypatch
 ) -> None:
-    init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OCTOCAT_EMAIL, name="octocat", commit=True)
     calls = []
     monkeypatch.setattr(audit, "_run_git", lambda root, *args: calls.append(args))
     write(tmp_path, ".ossemble/state.json", json.dumps({"noreply_since": "abc1234"}))
@@ -3791,7 +3796,7 @@ def test_commit_identity_is_noreply_never_lets_git_read_noreply_since_as_an_opti
 
 
 def test_prv_001_row_for_a_personal_email_that_contains_the_word_noreply(tmp_path) -> None:
-    init_git_repo(tmp_path, author_email="person.noreply@example.com")
+    make_test_repo(tmp_path, email="person.noreply@example.com", name="octocat", commit=True)
 
     assert "PRV-001" in [row["id"] for row in audit.gaps(tmp_path)]
 
