@@ -530,6 +530,25 @@ def test_drift_reads_quoted_and_frozen_rev_as_placeholder(
     assert (tmp_path / "p.toml").read_text(encoding="utf-8") == bumped
 
 
+def test_check_reads_single_number_rev_and_quoted_uses_as_placeholders(
+    custom_templates, tmp_path
+) -> None:
+    stamped = 'dev = ["pytest==9"]\nrev: v1\nsteps:\n  - uses: "a/b@' + "a" * 40 + '" # v1\n'
+    bumped = 'dev = ["pytest==10"]\nrev: v2\nsteps:\n  - uses: "a/b@' + "b" * 40 + '" # v2\n'
+    (custom_templates / "p.toml").write_text(stamped, encoding="utf-8")
+    _write_manifest(
+        custom_templates,
+        [{"src": "p.toml", "dest": "p.toml", "set": "boot", "vars": [], "rules": []}],
+    )
+    (tmp_path / "p.toml").write_text(bumped, encoding="utf-8")
+    args = _make_args(path=str(tmp_path), set_name="boot", check=True)
+
+    assert scaffold.run(args) == 0
+
+    (tmp_path / "p.toml").write_text(bumped + "# hand edit\n", encoding="utf-8")
+    assert scaffold.run(args) == 1
+
+
 @pytest.mark.parametrize(
     "edited",
     [

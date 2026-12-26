@@ -17,14 +17,14 @@ _MANIFEST_PATH = _TEMPLATES_ROOT / "manifest.json"
 
 # A Dependabot bump moves an action's commit SHA and its version comment in
 # the live file only, so the drift check reads that pair as one placeholder.
-_USES_PIN = re.compile(r"(uses:\s*\S+@)[0-9a-f]{40}(?:[ \t]+#[ \t]*\S+)?")
+_USES_PIN = re.compile(r"(uses:\s*[\"']?\S+@)[0-9a-f]{40}[\"']?(?:[ \t]+#[ \t]*\S+)?")
 # Dependabot also bumps a dependency pinned with `==` and a pre-commit hook's
 # `rev:`, so the drift check reads each version as a placeholder too.
 # It reads a quoted value and the `rev: <sha>  # frozen: vX` form that
 # `pre-commit autoupdate --freeze` writes.
 _VERSION_PIN = re.compile(
     r"(==|\brev:[ \t]*[\"']?)"
-    r"(?:v?\d+(?:\.\d+)+[A-Za-z0-9.+-]*|[0-9a-f]{40}(?:[ \t]+#[ \t]*frozen:[ \t]*\S+)?)"
+    r"(?:v?\d+(?:\.\d+)*[A-Za-z0-9.+-]*|[0-9a-f]{40}(?:[ \t]+#[ \t]*frozen:[ \t]*\S+)?)"
 )
 
 

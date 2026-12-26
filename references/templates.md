@@ -25,4 +25,7 @@ refuses to touch it and exits 1 rather than overwrite a hand edit.
 A `uses:` pin (commit SHA and version comment), an exact `==` version
 and a hook's `rev:` are each compared as a placeholder, so a Dependabot
 pin bump is no drift, and a file that differs from its stamp only in
-those pins keeps them.
+those pins keeps them. Each of these forms reads as a placeholder: a
+quoted `rev:` value, a frozen `rev:` (a commit SHA with a `# frozen:`
+comment), a single-number version such as `v2` or `==10`, and a quoted
+`uses:` value.
