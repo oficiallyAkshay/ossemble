@@ -26,11 +26,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          python-version: "3.12"
-          enable-cache: true
-          cache-dependency-glob: "pyproject.toml"
+      # uv comes from PyPI at an exact version; it fetches the Python it
+      # is told to use, so no setup action is needed.
+      - run: pipx install "uv==0.14.0"
+      - run: echo "UV_PYTHON=3.12" >> "$GITHUB_ENV"
       # The actionlint hook is built from Go source on first use. The hook
       # cache is keyed on the config, so a bump rebuilds it once.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -123,11 +122,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          python-version: ${{ matrix.python-version }}
-          enable-cache: true
-          cache-dependency-glob: "pyproject.toml"
+      - run: pipx install "uv==0.14.0"
+      - run: echo "UV_PYTHON=$PYVER" >> "$GITHUB_ENV"
+        env:
+          PYVER: ${{ matrix.python-version }}
       - run: uv sync
       - run: uv run pytest --cov --cov-report=xml --cov-report=term-missing
 
