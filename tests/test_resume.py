@@ -14,6 +14,8 @@ import pytest
 from scripts.ossemble import audit, resume
 from tests.conftest import make_test_repo
 
+_OWNER_EMAIL = "1+owner@users.noreply.github.com"
+
 
 def _set_module_attr(module: types.ModuleType, name: str, value: object) -> None:
     """Give a stub `ModuleType` an attribute a real module would carry.
@@ -39,10 +41,6 @@ def _fake_git_config(monkeypatch, email: str, returncode: int = 0) -> None:
 
 def _write_pyproject(tmp_path, fail_under) -> None:
     (tmp_path / "pyproject.toml").write_text(f"[tool.coverage.report]\nfail_under = {fail_under}\n")
-
-
-def _init_git_repo(tmp_path, *, commit: bool = True) -> None:
-    make_test_repo(tmp_path, email="1+owner@users.noreply.github.com", name="owner", commit=commit)
 
 
 def _stub_audit(monkeypatch, tmp_path, gap_ids: list[str]) -> None:
@@ -344,7 +342,7 @@ def test_audit_check_reports_no_baseline_when_the_repo_has_no_commits(
     monkeypatch, tmp_path
 ) -> None:
     _stub_audit(monkeypatch, tmp_path, ["CI-001"])
-    _init_git_repo(tmp_path, commit=False)
+    make_test_repo(tmp_path, email=_OWNER_EMAIL, name="owner")
 
     regressions, _new_rule_gaps, gap_count, new_baseline, _error = resume._audit_check(tmp_path, {})
 
@@ -357,7 +355,7 @@ def test_audit_check_reports_no_baseline_and_writes_one_when_none_was_recorded(
     monkeypatch, tmp_path
 ) -> None:
     _stub_audit(monkeypatch, tmp_path, ["CI-001", "STR-001"])
-    _init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OWNER_EMAIL, name="owner", commit=True)
 
     regressions, _new_rule_gaps, gap_count, new_baseline, _error = resume._audit_check(tmp_path, {})
 
@@ -373,7 +371,7 @@ def test_audit_check_reports_a_regression_for_a_gap_absent_from_the_baseline(
     monkeypatch, tmp_path
 ) -> None:
     _stub_audit(monkeypatch, tmp_path, ["CI-001", "STR-001"])
-    _init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OWNER_EMAIL, name="owner", commit=True)
     same_rules = hashlib.sha256(b"[]\n").hexdigest()
     state = {"checks": {"audit": {"commit": "old", "hash": same_rules, "gaps": ["CI-001"]}}}
 
@@ -389,7 +387,7 @@ def test_audit_check_reports_a_regression_for_a_gap_absent_from_the_baseline(
 
 def test_audit_check_reports_none_when_the_baseline_has_no_new_gaps(monkeypatch, tmp_path) -> None:
     _stub_audit(monkeypatch, tmp_path, ["CI-001"])
-    _init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OWNER_EMAIL, name="owner", commit=True)
     state = {"checks": {"audit": {"commit": "old", "hash": "old", "gaps": ["CI-001", "STR-001"]}}}
 
     regressions, _new_rule_gaps, gap_count, new_baseline, _error = resume._audit_check(
@@ -410,7 +408,7 @@ def test_head_commit_is_none_outside_a_git_repo(tmp_path) -> None:
 
 
 def test_head_commit_returns_the_sha_for_a_repo_with_a_commit(tmp_path) -> None:
-    _init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OWNER_EMAIL, name="owner", commit=True)
     commit = resume._head_commit(tmp_path)
     assert commit is not None
     assert len(commit) == 40
@@ -963,7 +961,7 @@ def _stub_audit_with_rules(monkeypatch, tmp_path, gap_ids: list[str], rule_ids: 
 
 def test_audit_check_reports_no_baseline_when_no_audit_was_stored(monkeypatch, tmp_path) -> None:
     _stub_audit(monkeypatch, tmp_path, ["CI-001"])
-    _init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OWNER_EMAIL, name="owner", commit=True)
 
     regressions, _new_rule_gaps, _count, new_baseline, _error = resume._audit_check(tmp_path, {})
 
@@ -977,7 +975,7 @@ def test_audit_check_lists_new_rule_gaps_apart_from_regressions_when_the_rules_h
     _stub_audit_with_rules(
         monkeypatch, tmp_path, ["CI-001", "HRD-008", "STR-002"], ["CI-001", "HRD-008", "STR-002"]
     )
-    _init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OWNER_EMAIL, name="owner", commit=True)
     baseline = {"commit": "old", "hash": "OLD", "gaps": ["CI-001"], "rules": ["CI-001", "STR-002"]}
 
     regressions, new_rule_gaps, count, new_baseline, _error = resume._audit_check(
@@ -995,7 +993,7 @@ def test_audit_check_counts_every_new_gap_as_a_new_rule_gap_when_the_old_rules_a
     monkeypatch, tmp_path
 ) -> None:
     _stub_audit_with_rules(monkeypatch, tmp_path, ["CI-001", "HRD-008"], ["CI-001", "HRD-008"])
-    _init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OWNER_EMAIL, name="owner", commit=True)
     baseline = {"commit": "old", "hash": "OLD", "gaps": ["CI-001"]}
 
     regressions, new_rule_gaps, *_rest = resume._audit_check(
@@ -1030,7 +1028,7 @@ def test_run_prints_no_baseline_then_new_rule_gaps_apart_from_regressions(
 
 def test_baseline_without_zizmor_holds_no_zizmor_rule(monkeypatch, tmp_path) -> None:
     _stub_audit_with_rules(monkeypatch, tmp_path, ["CI-001"], ["CI-001", "HRD-008"])
-    _init_git_repo(tmp_path)
+    make_test_repo(tmp_path, email=_OWNER_EMAIL, name="owner", commit=True)
     _set_module_attr(
         audit_stub := sys.modules["audit"],
         "gaps_and_zizmor_missing",
