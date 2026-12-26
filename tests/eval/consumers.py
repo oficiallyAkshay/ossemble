@@ -30,7 +30,6 @@ from pathlib import Path
 REPOS: tuple[tuple[str, str], ...] = (
     ("actions/checkout", "f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a"),
     ("anthropics/skills", "34040c9c568585f6929bedeaad110ad08f079624"),
-    ("astral-sh/setup-uv", "f5548c55522a1db0af3c84f2af3d058bc9bc2de2"),
     ("github/ruleset-recipes", "82adf8954a5cafb9722c18c421b9834c24ec0cd0"),
     ("hynek/structlog", "73393f34b40c15688b3fdd0982889b225f11b59b"),
     ("oficiallyAkshay/clonometer", "2c82a8779a68d2babb1e5e856d2ae69253dcd611"),

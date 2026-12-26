@@ -1600,7 +1600,7 @@ def test_actions_pinned_to_full_sha_with_version_comment_ignores_uses_inside_pro
         "jobs:\n  build:\n    steps:\n"
         "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n"
         "      - run: |\n"
-        "          echo 'Update `uses: astral-sh/setup-uv@...` in the docs.'\n",
+        "          echo 'Update `uses: example-org/setup-tool@...` in the docs.'\n",
     )
     assert audit.actions_pinned_to_full_sha_with_version_comment(tmp_path, facts()) is None
 
@@ -1794,7 +1794,7 @@ def test_secrets_scan_configured_over_full_history_fails_without_a_gitleaks_hook
     write(
         tmp_path,
         ".pre-commit-config.yaml",
-        "repos:\n  - repo: https://github.com/astral-sh/ruff-pre-commit\n",
+        "repos:\n  - repo: https://example.com/ruff-pre-commit\n",
     )
     assert audit.secrets_scan_configured_over_full_history(tmp_path, facts()) is not None
 
