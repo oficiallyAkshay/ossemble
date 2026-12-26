@@ -3,10 +3,8 @@
 # standalone tools pre-commit installs on its own and have no
 # pyproject.toml pin to match.
 #
-# `pre-commit install` sets up both hooks: the fast checks on each commit,
-# and the test suite on each push, so a push that breaks a test stops on
-# the developer's machine, not a CI round later.
-default_install_hook_types: [pre-commit, pre-push]
+# `pre-commit install` sets up the fast checks on each commit. No hook runs
+# the test suite: CI's `test` job runs it on every pull request.
 
 repos:
   # ruff runs from the dev group, so the hook and `uv run ruff` use one pin.
@@ -35,16 +33,6 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
-      # The whole suite, on push only: about 14 seconds, too slow for each
-      # commit. `pre-commit run` in CI runs the commit stage, so the `test`
-      # job stays the one place CI runs it.
-      - id: pytest
-        name: pytest
-        entry: uv run pytest -q
-        language: system
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
 
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1
