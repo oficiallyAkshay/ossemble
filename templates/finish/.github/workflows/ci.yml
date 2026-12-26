@@ -39,8 +39,8 @@ jobs:
       - run: uv sync
 
       # The same hooks contributors run locally, so CI and the pre-commit
-      # config cannot drift: ruff, ty, actionlint and zizmor, the commit
-      # stage only (the pre-push pytest hook is the `test` job's work).
+      # config cannot drift: ruff, ty, actionlint and zizmor. The tests are
+      # the `test` job's work.
       - name: pre-commit hooks
         run: uv run pre-commit run --all-files --show-diff-on-failure
 
