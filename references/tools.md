@@ -11,7 +11,7 @@ A few rows are always on whenever their trigger exists in the repo being built, 
 | actionlint | any workflow file exists | free | always once a workflow exists | build, day zero |
 | zizmor, pre-commit hook or CI step | any workflow file exists (HRD-015) | free | always once a workflow exists | build, day zero |
 | ruff (`select = ["ALL"]` at finish) (HRD-009) | Python detected | free | conditional, Python pick | build (default rules), finish (full set) |
-| ty (Astral's type checker) | Python detected | free | conditional, Python pick, adopted | finish |
+| ty (type checker) | Python detected | free | conditional, Python pick, adopted | finish |
 | vulture, with a name whitelist for fixtures | Python detected | free | conditional, Python pick | finish |
 | deptry, with a module-name map | Python detected with declared dependencies | free | conditional, Python pick | finish |
 | pip-audit, its own workflow, outside the gate (CI-005) | Python detected with a `pyproject.toml` | free | conditional, Python pick | finish; weekly and on PRs touching `pyproject.toml` |
@@ -36,7 +36,7 @@ Adopt as a runbook line, not a template file: when the full formatter first runs
 
 ## Measured against ossemble, 2026-09-19 community survey
 
-Ten community repos surveyed: anthropics/skills, vercel-labs/agent-skills, pypa/pipx, python-attrs/attrs, hynek/structlog, pyca/cryptography, ossf/scorecard-action, zizmorcore/zizmor, step-security/harden-runner, github/ruleset-recipes, plus quick audits of astral-sh/setup-uv, actions/checkout and sethvargo/ratchet.
+Ten community repos surveyed: anthropics/skills, vercel-labs/agent-skills, pypa/pipx, python-attrs/attrs, hynek/structlog, pyca/cryptography, ossf/scorecard-action, zizmorcore/zizmor, step-security/harden-runner, github/ruleset-recipes, plus quick audits of actions/checkout and sethvargo/ratchet.
 
 - **ty**: adopted, conditional Python pick at finish. 30 diagnostics on adoption: 8 layout (the flat import layout under `scripts/ossemble` needs the source root declared), 22 real, about one second to run. Production use: pypa/pipx.
 - **prek**: measured, not adopted. On ossemble's own hooks it ran 0.65s against pre-commit's 0.36 to 0.73s warm, no gain, and all four hooks failed under it in the cloud container. Production use: attrs, structlog. Re-measure only if pre-commit becomes the slow step.
