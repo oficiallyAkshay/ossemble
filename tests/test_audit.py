@@ -3870,7 +3870,9 @@ def test_gaps_and_zizmor_missing_second_list_is_empty_when_zizmor_runs_and_lists
     assert ids
 
 
-def test_gaps_and_zizmor_missing_second_list_is_empty_without_a_workflows_folder(tmp_path, monkeypatch) -> None:
+def test_gaps_and_zizmor_missing_second_list_is_empty_without_a_workflows_folder(
+    tmp_path, monkeypatch
+) -> None:
     monkeypatch.setattr(audit, "_run_zizmor", lambda root: None)
     assert audit.gaps_and_zizmor_missing(tmp_path)[1] == []
 
