@@ -936,6 +936,25 @@ class TestFinishGateShape:
     def test_no_diff_cover_in_the_finish_gate(self, path) -> None:
         assert "diff-cover" not in (REPO_ROOT / path).read_text(encoding="utf-8")
 
+    @pytest.mark.parametrize("path", CI_FILES)
+    def test_workflows_install_uv_from_pypi_at_an_exact_version(self, path) -> None:
+        text = (REPO_ROOT / path).read_text(encoding="utf-8")
+
+        assert "setup-uv" not in text
+        assert re.search(r'pipx install "uv==\d+\.\d+\.\d+"', text)
+
+    @pytest.mark.parametrize("path", PRECOMMIT_FILES)
+    def test_ruff_runs_as_a_local_hook_from_the_dev_group(self, path) -> None:
+        text = (REPO_ROOT / path).read_text(encoding="utf-8")
+
+        assert "ruff-pre-commit" not in text
+        assert "entry: uv run ruff check --fix" in text
+        assert "entry: uv run ruff format" in text
+
+    @pytest.mark.parametrize("path", PYPROJECT_FILES)
+    def test_ruff_is_pinned_in_the_dev_group(self, path) -> None:
+        assert re.search(r'"ruff==\d+\.\d+\.\d+"', (REPO_ROOT / path).read_text("utf-8"))
+
     @pytest.mark.parametrize("path", PRECOMMIT_FILES)
     def test_the_pre_commit_config_runs_pytest_on_pre_push(self, path) -> None:
         text = (REPO_ROOT / path).read_text(encoding="utf-8")

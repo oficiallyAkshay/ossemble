@@ -1,14 +1,21 @@
-# The same hooks CI runs, run there through pre-commit like these. Ruff's
-# version matches clonometer's pin; gitleaks, actionlint and zizmor are
+# The same hooks CI runs, run there through pre-commit like these. Ruff runs
+# from the dev group's pin; gitleaks, actionlint and zizmor are
 # standalone tools pre-commit installs on its own and have no
 # pyproject.toml pin to match.
 repos:
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.16.8
+  # ruff runs from the dev group, so the hook and `uv run ruff` use one pin.
+  - repo: local
     hooks:
       - id: ruff-check
-        args: [--fix]
+        name: ruff check
+        entry: uv run ruff check --fix
+        language: system
+        types_or: [python, pyi]
       - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        types_or: [python, pyi, markdown]
 
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1

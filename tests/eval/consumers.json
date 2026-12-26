@@ -29,20 +29,6 @@
     ]
   },
   {
-    "repo": "astral-sh/setup-uv",
-    "commit": "f5548c55522a1db0af3c84f2af3d058bc9bc2de2",
-    "rows": [
-      "CI-003  .github/workflows/codeql-analysis.yml",
-      "HRD-001  .github/workflows/test.yml",
-      "HRD-003  .github/workflows/codeql-analysis.yml",
-      "HRD-004  .github/workflows/update-docs.yml",
-      "HRD-006  .github/workflows/test.yml",
-      "HRD-007  .pre-commit-config.yaml",
-      "HRD-008  .github/dependabot.yml",
-      "HRD-014  .github/workflows"
-    ]
-  },
-  {
     "repo": "github/ruleset-recipes",
     "commit": "82adf8954a5cafb9722c18c421b9834c24ec0cd0",
     "rows": [

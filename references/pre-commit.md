@@ -1,10 +1,10 @@
 # Pre-commit hooks
 
-`.pre-commit-config.yaml` runs `ruff-check --fix`, `ruff-format`,
-`gitleaks`, `actionlint` and `zizmor`, pinned by tag, and a local `ty`
-hook (`uv run ty check scripts tests`) that runs ty from the dev group
-on every file, because the upstream ty hook needs a uv preview command
-not every uv carries. A local `pytest` hook runs the whole suite on
+`.pre-commit-config.yaml` runs `gitleaks`, `actionlint` and `zizmor`,
+pinned by tag, and three local hooks that run from the dev group's pins: `ruff-check
+--fix`, `ruff-format` and `ty` (`uv run ty check scripts tests`, on every
+file, because the upstream ty hook needs a uv preview command not every
+uv carries). No hook or workflow pulls from a third-party org's repository. A local `pytest` hook runs the whole suite on
 `pre-push` only (about 14 seconds), and `default_install_hook_types`
 makes `pre-commit install` set up both stages. `pre-commit run` runs
 the commit stage, so CI's `checks` job never runs the suite twice. Run
