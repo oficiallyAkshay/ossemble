@@ -8,8 +8,9 @@ time: the import happens inside `_audit_check`, lazily, so a missing or
 broken sibling module degrades this one check instead of breaking every
 other subcommand.
 
-Regressions are found by comparing the current gap ids from `audit.gaps`
-against the baseline recorded the last time `resume` ran, stored in
+Regressions are found by comparing the current gap ids from
+`audit.gaps_and_zizmor_missing` (the gap rows plus the zizmor-fed rule ids left
+out when zizmor is missing) against the baseline recorded the last time `resume` ran, stored in
 `.ossemble/state.json` under `checks.audit`. A gap id present now and
 absent from that baseline is a regression, unless the rules changed
 since (the stored rules hash differs) and its rule was not in the
@@ -278,7 +279,7 @@ def _head_commit(path: Path) -> str | None:
 def _rules_fingerprint(audit_module: ModuleType) -> tuple[str | None, list[str]]:
     """A sha256 of the rules.json audit scored against, and the rule ids it holds.
 
-    Called only after `audit.gaps` succeeded, so the file has already
+    Called only after `audit.gaps_and_zizmor_missing` succeeded, so the file has already
     parsed as a list of rule objects.
     """
     try:
