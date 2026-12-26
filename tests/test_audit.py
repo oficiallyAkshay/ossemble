@@ -3858,21 +3858,21 @@ def test_print_report_starts_every_message_at_the_same_column(capsys) -> None:
     assert lines[-1] == "4 gaps from 4 rules checked at the build stage"
 
 
-def test_zizmor_missing_rule_ids_is_empty_when_zizmor_runs_and_lists_ids_when_missing(
+def test_gaps_and_zizmor_missing_second_list_is_empty_when_zizmor_runs_and_lists_ids_when_missing(
     tmp_path, monkeypatch
 ) -> None:
     (tmp_path / ".github" / "workflows").mkdir(parents=True)
     monkeypatch.setattr(audit, "_run_zizmor", lambda root: [])
-    assert audit.zizmor_missing_rule_ids(tmp_path) == []
+    assert audit.gaps_and_zizmor_missing(tmp_path)[1] == []
     monkeypatch.setattr(audit, "_run_zizmor", lambda root: None)
-    ids = audit.zizmor_missing_rule_ids(tmp_path)
+    ids = audit.gaps_and_zizmor_missing(tmp_path)[1]
     assert ids == sorted(ids)
     assert ids
 
 
-def test_zizmor_missing_rule_ids_is_empty_without_a_workflows_folder(tmp_path, monkeypatch) -> None:
+def test_gaps_and_zizmor_missing_second_list_is_empty_without_a_workflows_folder(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(audit, "_run_zizmor", lambda root: None)
-    assert audit.zizmor_missing_rule_ids(tmp_path) == []
+    assert audit.gaps_and_zizmor_missing(tmp_path)[1] == []
 
 
 def test_gaps_and_zizmor_missing_runs_zizmor_once(tmp_path, monkeypatch) -> None:

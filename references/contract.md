@@ -22,7 +22,7 @@ A test the orchestrator owns asserts only the interface: that a subcommand is re
 
 Run as `python3 <ossemble>/scripts/ossemble <subcommand>`. Python 3.11 or newer, standard library only. Each subcommand is one module exposing `add_parser(subparsers)` and `run(args) -> int`.
 
-The subcommands, their arguments and what exit 1 means for each are the table in `references/cli.md`; `audit` exposes `gaps(root, *, use_api=False) -> list[dict]` for `resume`.
+The subcommands, their arguments and what exit 1 means for each are the table in `references/cli.md`; `audit` exposes `gaps_and_zizmor_missing(root, *, use_api=False) -> tuple[list[dict], list[str]]` for `resume`: the gap rows plus the zizmor-fed rule ids left out when zizmor is missing.
 
 Rules for every subcommand:
 - Exit 0 means done and clean. Exit 1 means gaps, drift, a taken name, or a failure. Exit 2 is argparse's.
@@ -85,7 +85,7 @@ One file in the target repo, `.ossemble/state.json`, committed so CI can read it
 
 The keys are the table in `references/state.md`.
 
-An expensive check is skipped when its commit and hash still match. `resume` reads this file, runs `audit.gaps`, and prints: the stage, the current gap count, every regression (a gap absent from `checks.audit.gaps` at the recorded commit and present now), every entry in `lowered`, and the next runbook step. It then writes the new baseline into `checks.audit`, the one write `resume` makes.
+An expensive check is skipped when its commit and hash still match. `resume` reads this file, runs `audit.gaps_and_zizmor_missing` (the gap rows plus the zizmor-fed rule ids left out when zizmor is missing), and prints: the stage, the current gap count, every regression (a gap absent from `checks.audit.gaps` at the recorded commit and present now), every entry in `lowered`, and the next runbook step. It then writes the new baseline into `checks.audit`, the one write `resume` makes.
 
 ## 7. Agent outputs
 
