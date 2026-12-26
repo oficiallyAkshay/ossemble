@@ -227,11 +227,6 @@ def gaps_and_zizmor_missing(root: Path, *, use_api: bool = False) -> tuple[list[
     return gap_rows, sorted(_zizmor_fed_ids(rules)) if facts["zizmor"] is None else []
 
 
-def zizmor_missing_rule_ids(root: Path) -> list[str]:
-    """The ids of the rules zizmor feeds when zizmor is missing or gives no JSON, else []."""
-    return gaps_and_zizmor_missing(root)[1]
-
-
 def _zizmor_fed_ids(rules: list[dict]) -> set[str]:
     """The ids of the rules whose probe reads zizmor."""
     return {str(rule["id"]) for rule in rules if rule.get("probe") in _ZIZMOR_PROBES}
