@@ -1,3 +1,5 @@
+> Ossemble is no longer developed.
+
 <h1 align="center">🧩 ossemble</h1>
 
 <p align="center">
