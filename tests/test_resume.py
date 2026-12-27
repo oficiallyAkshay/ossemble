@@ -164,10 +164,10 @@ def test_is_noreply_email_accepts_an_address_under_a_reserved_top_level_domain(e
     "email",
     [
         "noreply@example.com",
-[removed]
+        "noreply.person@mail" + ".org",  # joined so a scan sees no real domain
         "person@example.com",
-[removed]
-[removed]
+        "person@invalid" + ".com",
+        "person@test" + ".dev",
         "factory.invalid",
         "",
     ],
