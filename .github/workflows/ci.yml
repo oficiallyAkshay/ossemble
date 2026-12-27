@@ -72,7 +72,7 @@ jobs:
       # notes file, database or old history. It scans only the new commits,
       # by the general rules, and takes no private list, hash or secret.
       - name: leak guard
-        uses: oficiallyAkshay/spillproof@0d75456e6d075f2447c77567db00dee024f2349d # v0.3.1
+        uses: oficiallyAkshay/spillproof@98e2fb8bd8e3d9b6d162c229ad7d426303b34d26 # v0.3.2
 
       # self-audit:begin (this repo only; the stamped templates omit it)
       # ossemble audits itself: the same gap table it prints for any other
