@@ -77,3 +77,7 @@ def test_the_hero_size_reader_sees_sizes_in_attributes_style_attributes_and_styl
     assert hero_font_sizes('<text font-size="17">a</text>') == [17.0]
     assert hero_font_sizes('<text style="fill: red; font-size: 16px">a</text>') == [16.0]
     assert hero_font_sizes("<style>.note { font-size:15px; }</style>") == [15.0]
+
+
+def test_the_readme_opens_with_the_no_longer_developed_line() -> None:
+    assert README.splitlines()[0] == "> Ossemble is no longer developed."
