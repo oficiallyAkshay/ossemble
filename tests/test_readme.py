@@ -41,7 +41,8 @@ def test_the_coverage_ramp_in_security_and_limits_matches_the_templates() -> Non
 def test_the_section_headings_are_the_fixed_five_in_order() -> None:
     headings = re.findall(r"^## (.+)$", README, flags=re.MULTILINE)
     assert headings == EXPECTED_HEADINGS
-    assert README.startswith('<h1 align="center">🧩 ossemble</h1>\n')
+    assert README.startswith("> Ossemble is no longer developed.\n\n")
+    assert README.split("\n\n", 1)[1].startswith('<h1 align="center">🧩 ossemble</h1>\n')
 
 
 def test_the_comparison_table_puts_ossemble_first_and_uses_no_yes_or_no_cells() -> None:
